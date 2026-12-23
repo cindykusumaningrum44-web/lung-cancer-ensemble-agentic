@@ -22,6 +22,16 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from sqlalchemy import create_engine, text
 
 ROOT = Path(__file__).resolve().parent
+
+# Muat berkas .env bila ada (untuk lokal). Di Docker/Heroku variabel datang dari
+# environment, jadi .env tidak diperlukan dan tidak ikut dibangun ke image.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(ROOT / ".env")
+except ImportError:  # python-dotenv bersifat opsional
+    pass
+
 ARTIFACT_PATH = ROOT / "artifacts" / "ensemble_model.joblib"
 METRICS_PATH = ROOT / "artifacts" / "metrics.json"
 REPORT_DIR = Path(os.getenv("REPORT_DIR", "/tmp/lung_cancer_reports"))
