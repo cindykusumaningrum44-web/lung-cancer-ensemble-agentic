@@ -15,6 +15,9 @@ bukan penyebab penyakit. Model hanya menangkap korelasi pada dataset kecil.
 from __future__ import annotations
 
 import json
+import os
+import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -207,6 +210,36 @@ def local_table(contributions: list[dict[str, Any]], labels: dict[str, str] | No
     })
 
 
+DEMO_PROFILE = {
+    "GENDER": "M", "AGE": 58,
+    "SMOKING": 2, "YELLOW_FINGERS": 2, "ANXIETY": 1, "PEER_PRESSURE": 1,
+    "CHRONIC DISEASE": 1, "FATIGUE": 2, "ALLERGY": 1, "WHEEZING": 1,
+    "ALCOHOL CONSUMING": 1, "COUGHING": 2, "SHORTNESS OF BREATH": 1,
+    "SWALLOWING DIFFICULTY": 1, "CHEST PAIN": 1,
+}
+
+
+def load_patient(patient_id: int) -> dict[str, Any]:
+    """Ambil fitur satu rekam dari database SQLite (untuk CLI --patient)."""
+    path = Path(os.getenv("SQLITE_PATH", str(ROOT / "patients.db")))
+    if not path.exists():
+        raise SystemExit(f"Database tidak ditemukan: {path}")
+    con = sqlite3.connect(path)
+    try:
+        row = con.execute(
+            "SELECT id, patient_code, prediction, features FROM patients WHERE id = ?",
+            (int(patient_id),),
+        ).fetchone()
+    finally:
+        con.close()
+    if row is None:
+        raise SystemExit(f"Rekam id {patient_id} tidak ada di {path.name}.")
+    return {
+        "id": row[0], "patient_code": row[1], "prediction": row[2],
+        "features": json.loads(row[3]),
+    }
+
+
 def disclaimer() -> str:
     return (
         "Nilai kontribusi menjelaskan pengaruh sebuah fitur terhadap KELUARAN MODEL, "
@@ -216,12 +249,30 @@ def disclaimer() -> str:
     )
 
 
-if __name__ == "__main__":  # python explain.py
+def _print_local(profile: dict[str, Any], title: str, top_k: int = 8) -> None:
+    frame = pd.DataFrame([{f: profile[f] for f in features()}], columns=features())
+    p_yes = ensemble_probability(frame)
+    label = POSITIVE if p_yes >= 0.5 else "NO"
+    print(f"\n=== {title} ===")
+    print(f"P(YES) = {p_yes:.4f} -> prediksi ensemble: {label}")
+    print(local_table(local_contributions(frame, top_k=top_k)).to_string(index=False))
+    print("\nCatatan: delta = pengaruh fitur terhadap KELUARAN MODEL, bukan penyebab penyakit.")
+    if max(p_yes, 1 - p_yes) > 0.99:
+        print("Peringatan: probabilitas sudah jenuh (~1.00), sehingga delta semua fitur "
+              "tampak kecil. Untuk demo yang informatif, pilih profil campuran atau "
+              "rekam dengan probabilitas mendekati 0.5.")
+
+
+if __name__ == "__main__":  # python explain.py [--patient ID]
     print("=== Permutation importance global (holdout) ===")
     print(global_importance_table().to_string(index=False))
-    sample = pd.DataFrame([{
-        "GENDER": "M", "AGE": 62,
-        **{f: 2 for f in features() if f not in ("GENDER", "AGE")},
-    }], columns=features())
-    print("\n=== Contoh atribusi lokal (perempuan/laki-laki 62 th, semua gejala = 2) ===")
-    print(local_table(local_contributions(sample, top_k=6)).to_string(index=False))
+
+    args = sys.argv[1:]
+    if args and args[0] in ("--patient", "-p") and len(args) > 1:
+        record = load_patient(args[1])
+        _print_local(record["features"],
+                     f"Atribusi lokal rekam id {record['id']} ({record['patient_code']}), "
+                     f"tersimpan sebagai {record['prediction']}")
+    else:
+        _print_local(DEMO_PROFILE, "Contoh atribusi lokal: profil campuran (4 gejala = Ya)")
+        print("\nTip: python explain.py --patient 3   untuk menjelaskan rekam di patients.db")
