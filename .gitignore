@@ -7,3 +7,7 @@ generated_reports/
 *.log
 .freepi/
 payload.json
+.env.*
+!.env.example
+.neon
+node_modules/
