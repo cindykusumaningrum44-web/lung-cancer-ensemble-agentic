@@ -1,0 +1,26 @@
+# Blueprint Render — deploy satu klik lewat Dashboard → New + → Blueprint
+# Dok: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: lung-cancer-ensemble
+    runtime: docker
+    plan: free
+    region: singapore          # terdekat dari Indonesia
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # Diisi manual di Dashboard Render (sync: false = jangan disimpan di repo)
+      - key: GROQ_API_KEY
+        sync: false
+      - key: DATABASE_URL     # connection string Neon (postgresql://...)
+        sync: false
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: REPORT_DIR
+        value: /app/reports
+      - key: GRADIO_ANALYTICS_ENABLED
+        value: "false"
+      # PORT tidak di-set: Render meng-inject sendiri, Dockerfile memakai ${PORT:-7860}
