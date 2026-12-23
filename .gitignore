@@ -6,3 +6,4 @@ patients.db
 generated_reports/
 *.log
 .freepi/
+payload.json

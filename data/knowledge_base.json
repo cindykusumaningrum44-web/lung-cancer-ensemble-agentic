@@ -1,0 +1,104 @@
+[
+  {
+    "id": "KB-01",
+    "title": "Dataset yang digunakan: lung_cancer.csv",
+    "tags": ["dataset", "lung_cancer", "atribut", "jumlah data"],
+    "text": "Dataset penelitian ini berisi 309 baris dan 15 fitur input dengan target LUNG_CANCER bernilai YES atau NO. Fitur terdiri dari GENDER (M/F), AGE (tahun), dan 13 fitur biner berkode 1 atau 2: SMOKING, YELLOW_FINGERS, ANXIETY, PEER_PRESSURE, CHRONIC DISEASE, FATIGUE, ALLERGY, WHEEZING, ALCOHOL CONSUMING, COUGHING, SHORTNESS OF BREATH, SWALLOWING DIFFICULTY, dan CHEST PAIN. Distribusi kelas tidak seimbang: YES 270 baris dan NO 39 baris."
+  },
+  {
+    "id": "KB-02",
+    "title": "Arti kode 1 dan 2 pada fitur biner",
+    "tags": ["kode", "biner", "1", "2", "input", "cara mengisi"],
+    "text": "Fitur biner pada dataset memakai kode 1 dan 2. Pada formulir aplikasi, 1 dibaca sebagai Tidak dan 2 dibaca sebagai Ya. Contoh: SMOKING=2 berarti pasien merokok, SMOKING=1 berarti tidak merokok. Semua 13 fitur biner wajib diisi; hanya GENDER dan AGE yang bukan biner."
+  },
+  {
+    "id": "KB-03",
+    "title": "Arti fitur GENDER dan AGE",
+    "tags": ["gender", "jenis kelamin", "age", "usia"],
+    "text": "GENDER berisi M (male, laki-laki) atau F (female, perempuan). AGE adalah usia pasien dalam tahun dan harus berada pada rentang 1 sampai 120. Kedua fitur ini diproses berbeda: GENDER melalui one-hot encoding, sedangkan AGE melalui standardisasi."
+  },
+  {
+    "id": "KB-04",
+    "title": "Fitur gejala pernapasan dan arti klinisnya",
+    "tags": ["gejala", "wheezing", "mengi", "batuk", "coughing", "sesak napas", "shortness of breath", "nyeri dada", "chest pain", "kesulitan menelan", "swallowing difficulty"],
+    "text": "WHEEZING adalah mengi atau suara napas berbunyi. COUGHING adalah batuk, SHORTNESS OF BREATH adalah sesak napas, CHEST PAIN adalah nyeri dada, dan SWALLOWING DIFFICULTY adalah kesulitan menelan. Gejala-gejala ini bersifat umum dan dapat muncul pada banyak penyakit paru lain, bukan hanya kanker paru, sehingga tidak cukup untuk menegakkan diagnosis."
+  },
+  {
+    "id": "KB-05",
+    "title": "Faktor risiko pada dataset: merokok, alkohol, dan jari menguning",
+    "tags": ["merokok", "smoking", "alkohol", "alcohol consuming", "yellow fingers", "jari menguning", "faktor risiko"],
+    "text": "SMOKING menandai kebiasaan merokok, ALCOHOL CONSUMING menandai konsumsi alkohol, dan YELLOW_FINGERS menandai jari yang menguning yang sering diasosiasikan dengan paparan asap rokok. Merokok adalah faktor risiko kanker paru yang paling dikenal dalam literatur medis. Namun pada dataset ini hubungan tersebut hanya ditangkap sebagai korelasi statistik, bukan hubungan sebab-akibat."
+  },
+  {
+    "id": "KB-06",
+    "title": "Faktor risiko lain: penyakit kronis, alergi, kelelahan, kecemasan, tekanan teman",
+    "tags": ["chronic disease", "penyakit kronis", "allergy", "alergi", "fatigue", "kelelahan", "anxiety", "kecemasan", "peer pressure", "tekanan teman sebaya"],
+    "text": "CHRONIC DISEASE menandai riwayat penyakit kronis, ALLERGY menandai alergi, FATIGUE menandai kelelahan, ANXIETY menandai kecemasan, dan PEER PRESSURE menandai tekanan teman sebaya. Beberapa variabel seperti ANXIETY dan PEER PRESSURE bersifat psikososial dan pada dataset ini dipakai sebagai atribut kuesioner, bukan penanda biologis langsung."
+  },
+  {
+    "id": "KB-07",
+    "title": "Metode ensemble: rata-rata probabilitas empat base classifier",
+    "tags": ["ensemble", "base classifier", "random forest", "extra trees", "gradient boosting", "logistic regression", "probabilitas", "metode"],
+    "text": "Aplikasi memakai empat base classifier: Random Forest, Extra Trees, Gradient Boosting, dan Logistic Regression. Setiap model dilatih pada sampel bootstrap dari data train dan memiliki pipeline praprosesnya sendiri. Probabilitas ensemble adalah rata-rata aritmetika predict_proba dari keempat model, lalu kelas dengan probabilitas tertinggi dipilih sebagai prediksi."
+  },
+  {
+    "id": "KB-08",
+    "title": "Apa itu akurasi OOB dan mengapa dipakai",
+    "tags": ["oob", "out of bag", "akurasi", "evaluasi", "bootstrap", "metrik"],
+    "text": "Akurasi OOB (out-of-bag) dihitung pada baris data train asli yang tidak terambil dalam sampel bootstrap model tersebut. Karena baris itu tidak dipakai saat pelatihan, akurasi OOB menjadi estimasi performa yang tidak memakai data uji. Pada artefak proyek ini akurasi OOB adalah Random Forest 93,33 persen, Extra Trees 85,26 persen, Gradient Boosting 96,47 persen, Logistic Regression 92,05 persen, dengan rata-rata 91,78 persen."
+  },
+  {
+    "id": "KB-09",
+    "title": "Akurasi holdout test dan ROC-AUC ensemble",
+    "tags": ["holdout", "test", "akurasi", "roc auc", "confusion matrix"],
+    "text": "Selain OOB, ensemble diuji pada 20 persen data holdout (62 baris) yang tidak dipakai saat training. Akurasi holdout tercatat 90,32 persen dengan ROC-AUC 0,9514. Confusion matrix menunjukkan 5 benar dan 3 salah pada kelas NO, serta 51 benar dan 3 salah pada kelas YES. Angka ini berasal dari dataset kecil sehingga rentan variasi acak."
+  },
+  {
+    "id": "KB-10",
+    "title": "Mengapa akurasi tinggi belum tentu berarti baik",
+    "tags": ["keterbatasan", "imbalance", "tidak seimbang", "akurasi menyesatkan", "sensitivitas", "metrik"],
+    "text": "Karena kelas YES mendominasi (270 dari 309 baris), model yang selalu menebak YES sudah mendapat akurasi sekitar 87 persen tanpa belajar apa pun. Karena itu akurasi harus dibaca bersama recall/sensitivitas kelas NO, presisi, F1, ROC-AUC, dan PR-AUC. Untuk skrining medis, kesalahan melewatkan pasien sakit (false negative) biasanya lebih berbahaya daripada false positive."
+  },
+  {
+    "id": "KB-11",
+    "title": "Keterbatasan dataset dan validitas eksternal",
+    "tags": ["keterbatasan", "validitas", "dataset kecil", "generalisasi", "penelitian"],
+    "text": "Dataset hanya 309 baris dengan 15 atribut kuesioner, tanpa data pemeriksaan penunjang seperti foto toraks, CT scan, atau biopsi. Tidak ada informasi usia mulai merokok, intensitas rokok, atau riwayat keluarga. Karena itu model tidak dapat menggantikan pemeriksaan medis dan belum diuji pada populasi lain (belum ada validasi eksternal)."
+  },
+  {
+    "id": "KB-12",
+    "title": "Batas penggunaan: edukasi, bukan diagnosis",
+    "tags": ["disclaimer", "etika", "diagnosis", "klinis", "keamanan", "peringatan"],
+    "text": "Aplikasi ini adalah demonstrasi akademik untuk mempelajari metode ensemble, bukan alat diagnosis, skrining, triase, atau penentu terapi. Output model tidak boleh dipakai untuk mengambil keputusan medis. Probabilitas yang dihasilkan tidak terkalibrasi secara klinis, sehingga angka 99 persen tidak berarti pasien 99 persen menderita kanker."
+  },
+  {
+    "id": "KB-13",
+    "title": "Kapan harus berkonsultasi ke tenaga medis",
+    "tags": ["konsultasi", "dokter", "tenaga medis", "rujukan", "saran"],
+    "text": "Jika pasien mengalami batuk yang tidak sembuh lebih dari tiga minggu, batuk berdarah, sesak napas yang memburuk, nyeri dada menetap, penurunan berat badan tanpa sebab jelas, atau suara napas berbunyi, maka pemeriksaan oleh dokter adalah langkah yang tepat. Aplikasi hanya membantu memahami hasil model, tidak menilai urgensi kondisi pasien."
+  },
+  {
+    "id": "KB-14",
+    "title": "Privasi dan tata kelola data pasien",
+    "tags": ["privasi", "data", "keamanan", "kode pasien", "retensi", "uu pdp"],
+    "text": "Aplikasi hanya menyimpan kode pasien anonim, usia, jenis kelamin, 15 fitur, probabilitas, dan label prediksi. Jangan memasukkan nama, NIK, alamat, atau nomor rekam medis asli. Untuk penggunaan nyata, data perlu kebijakan retensi, pembatasan akses, enkripsi, serta kepatuhan pada aturan perlindungan data pribadi yang berlaku."
+  },
+  {
+    "id": "KB-15",
+    "title": "Cara membaca laporan PDF hasil prediksi",
+    "tags": ["pdf", "laporan", "unduh", "output", "cara pakai"],
+    "text": "Setiap prediksi menghasilkan laporan PDF berisi ID prediksi, kode pasien, waktu, label prediksi, tabel probabilitas ensemble, tabel akurasi OOB dan probabilitas tiap base classifier, serta seluruh nilai fitur yang diinput. Laporan dapat diunduh ulang kapan saja melalui endpoint /api/reports/{id}.pdf karena dibuat ulang dari database bila file hilang."
+  },
+  {
+    "id": "KB-16",
+    "title": "Alur kerja aplikasi dari input sampai laporan",
+    "tags": ["alur", "cara kerja", "arsitektur", "sistem", "proses"],
+    "text": "Alur sistem: pengguna mengisi kode pasien, usia, jenis kelamin, dan 13 fitur biner. Aplikasi memvalidasi input, menjalankan keempat base classifier, merata-ratakan probabilitas, memilih kelas dengan probabilitas tertinggi, menyimpan rekam ke database, membuat PDF, lalu menampilkan ringkasan. AI agent dapat dipanggil untuk menjelaskan hasil beserta keterbatasannya."
+  },
+  {
+    "id": "KB-17",
+    "title": "Apa yang boleh dan tidak boleh dilakukan AI agent",
+    "tags": ["agent", "ai", "tool", "batasan", "llm"],
+    "text": "AI agent hanya bertugas menjelaskan hasil model dengan bahasa yang mudah dipahami. Agent boleh memanggil tool baca-saja seperti metrik evaluasi, kamus fitur, dan pencarian knowledge base. Agent tidak boleh menegakkan diagnosis, meresepkan obat, menentukan terapi, atau menyatakan bahwa pasien pasti sakit maupun pasti sehat."
+  }
+]

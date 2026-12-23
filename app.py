@@ -20,6 +20,8 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 from sqlalchemy import create_engine, text
+import kb
+import agent_core
 
 ROOT = Path(__file__).resolve().parent
 
@@ -312,64 +314,27 @@ def dashboard_overview():
 """
     return summary, recent
 def agent_explain(result_markdown, model_table, prob_table):
-    """Small agentic workflow: inspect local model metadata, then ask Groq to explain it safely."""
-    api_key = os.getenv("GROQ_API_KEY", "").strip()
-    if not api_key:
-        return "**Agent AI belum aktif:** tambahkan `GROQ_API_KEY` pada Environment Variables. Prediksi model tetap dapat digunakan."
-    # Local tools available to the agent; values are constrained to the current prediction.
-    tools = [
-        {"type": "function", "function": {
-            "name": "get_model_evaluation",
-            "description": "Mengambil metrik evaluasi model yang sudah dilatih.",
-            "parameters": {"type":"object","properties":{},"additionalProperties":False}
-        }},
-        {"type": "function", "function": {
-            "name": "get_feature_dictionary",
-            "description": "Mengambil kamus nama fitur dari dataset.",
-            "parameters": {"type":"object","properties":{},"additionalProperties":False}
-        }},
-    ]
-    system = ("Anda adalah AI agent edukasi untuk membantu membaca hasil model ML. "
-              "Anda bukan dokter. Jangan mendiagnosis, menentukan terapi/obat, atau menyatakan hasil pasti. "
-              "Jelaskan keterbatasan dataset, ketidakseimbangan kelas, dan bahwa OOB accuracy bukan akurasi klinis. "
-              "Jika ada gejala nyata/kekhawatiran, sarankan konsultasi tenaga medis. Gunakan Bahasa Indonesia.")
-    messages = [
-        {"role":"system","content":system},
-        {"role":"user","content":f"Jelaskan ringkasan prediksi ini secara ringkas dan hati-hati:\n{result_markdown}\n"
-                                  f"Tabel model: {model_table.to_dict(orient='records')}\n"
-                                  f"Probabilitas: {prob_table.to_dict(orient='records')}"}
-    ]
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type":"application/json"}
-    endpoint = "https://api.groq.com/openai/v1/chat/completions"
-    model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
-    tool_outputs = {
-        "get_model_evaluation": lambda: METRICS,
-        "get_feature_dictionary": lambda: FEATURE_LABELS,
-    }
-    try:
-        # Bounded tool-calling loop: max two rounds prevents runaway agent execution.
-        for _ in range(2):
-            response = requests.post(endpoint, headers=headers, json={
-                "model": model, "messages": messages, "tools": tools,
-                "tool_choice":"auto", "temperature":0.2, "max_tokens":700,
-            }, timeout=35)
-            response.raise_for_status()
-            message = response.json()["choices"][0]["message"]
-            if not message.get("tool_calls"):
-                return message.get("content", "Agent tidak menghasilkan penjelasan.")
-            messages.append(message)
-            for call in message["tool_calls"]:
-                name = call["function"]["name"]
-                if name not in tool_outputs:
-                    continue
-                payload = tool_outputs[name]()
-                messages.append({"role":"tool", "tool_call_id":call["id"],
-                                 "content":json.dumps(payload, ensure_ascii=False)})
-        return "Agent mencapai batas langkah. Silakan jalankan kembali."
-    except requests.RequestException as exc:
-        return f"Agent Groq gagal dihubungi: {html.escape(str(exc))}"
-    except (KeyError, ValueError, TypeError) as exc:
-        return f"Respons Agent tidak dapat diproses: {html.escape(str(exc))}"
+    """Delegasi ke agent_core: loop tool-calling Groq dengan 3 tool lokal."""
+    outcome = agent_core.run(
+        result_markdown, model_table, prob_table,
+        metrics=METRICS, feature_labels=FEATURE_LABELS,
+    )
+    return outcome["text"]
+
+
+def kb_search_table(query):
+    """Hasil pencarian knowledge base untuk UI."""
+    hits = kb.search(query or "", top_k=5)
+    return pd.DataFrame(
+        [[h["id"], h["title"], h["score"], h["text"]] for h in hits],
+        columns=["ID", "Judul", "Skor", "Isi"],
+    )
+
+
+def kb_overview():
+    rows = [[t["id"], t["title"], ", ".join(t["tags"][:4])] for t in kb.topics()]
+    return pd.DataFrame(rows, columns=["ID", "Judul", "Tag"])
+
 
 init_db()
 
@@ -464,6 +429,28 @@ with gr.Blocks(title="Lung Cancer Ensemble AI", theme=gr.themes.Soft()) as demo:
         with gr.Tab("Riwayat pasien"):
             history_table = gr.Dataframe(value=history(), interactive=False)
             gr.Button("Refresh riwayat").click(history, outputs=history_table)
+
+        with gr.Tab("Knowledge Base"):
+            kb_stat = kb.stats()
+            gr.Markdown(
+                f"### Knowledge Base lokal — {kb_stat['entries']} entri\n"
+                f"Retrieval: **{kb_stat['retriever']}** · kosakata {kb_stat['vocabulary']} term · "
+                f"sumber `data/{kb_stat['source']}`. Knowledge base ini juga dipakai AI agent "
+                "lewat tool `search_knowledge_base`."
+            )
+            with gr.Row():
+                kb_query = gr.Textbox(
+                    label="Cari konsep",
+                    placeholder="contoh: akurasi oob / arti wheezing / privasi data / keterbatasan dataset",
+                    scale=4,
+                )
+                kb_btn = gr.Button("Cari", variant="primary", scale=1)
+            kb_results = gr.Dataframe(value=kb_search_table("akurasi oob"), interactive=False,
+                                      label="Hasil pencarian (berdasarkan skor relevansi)")
+            kb_btn.click(kb_search_table, inputs=kb_query, outputs=kb_results)
+            kb_query.submit(kb_search_table, inputs=kb_query, outputs=kb_results)
+            with gr.Accordion("Lihat semua entri", open=False):
+                gr.Dataframe(value=kb_overview(), interactive=False)
 
     gr.Markdown("---")
     gr.Markdown(

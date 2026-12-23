@@ -30,9 +30,11 @@ from sqlalchemy import text
 import app as core
 from app import (
     BINARY_FEATURES, CLASSES, ENGINE, FEATURE_LABELS, FEATURES, IS_POSTGRES,
-    METRICS, MODELS, REPORT_DIR, agent_explain, demo, make_pdf, save_patient,
+    METRICS, MODELS, REPORT_DIR, demo, make_pdf, save_patient,
     _clean_features, run_ensemble, evaluation_table,
 )
+import agent_core
+import kb
 
 api = FastAPI(
     title="Lung Cancer Ensemble API",
@@ -80,19 +82,23 @@ class BaseClassifierScore(BaseModel):
     probability_on_prediction: float
 
 
-class AgentStatusOut(BaseModel):
-    enabled: bool
-    model: str
-    provider: str
-    tools: list[str]
-    note: str
-
-
 class ExplanationOut(BaseModel):
     patient_id: int
     prediction: str
     enabled: bool
     explanation: str
+    tools_used: list[str]
+    steps: int
+    model: str
+
+
+class KnowledgeHit(BaseModel):
+    id: str
+    title: str
+    score: float
+    tags: list[str]
+    text: str
+    citation: str
 
 
 class PredictionOut(BaseModel):
@@ -277,20 +283,24 @@ def _prediction_views(row: dict[str, Any]) -> tuple[str, pd.DataFrame, pd.DataFr
     return markdown, model_table, prob_table
 
 
-@api.get("/api/agent/status", response_model=AgentStatusOut, tags=["agent"])
-def agent_status() -> AgentStatusOut:
-    enabled = bool(os.getenv("GROQ_API_KEY", "").strip())
-    return AgentStatusOut(
-        enabled=enabled,
-        model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
-        provider="Groq (OpenAI-compatible chat completions)",
-        tools=["get_model_evaluation", "get_feature_dictionary"],
-        note=(
-            "Agent aktif. Loop tool-calling dibatasi 2 putaran."
-            if enabled else
-            "GROQ_API_KEY belum diset; prediksi tetap berjalan tanpa penjelasan AI."
-        ),
-    )
+@api.get("/api/agent/status", tags=["agent"])
+def agent_status() -> dict[str, Any]:
+    """Status agent, daftar tool, dan statistik knowledge base."""
+    return agent_core.status()
+
+
+@api.get("/api/knowledge/topics", tags=["knowledge"])
+def knowledge_topics() -> dict[str, Any]:
+    return {"stats": kb.stats(), "topics": kb.topics()}
+
+
+@api.get("/api/knowledge", response_model=list[KnowledgeHit], tags=["knowledge"])
+def knowledge_search(
+    q: str = Query(..., min_length=1, description="Kata kunci pencarian"),
+    top_k: int = Query(3, ge=1, le=10),
+) -> list[KnowledgeHit]:
+    """Pencarian knowledge base lokal (TF-IDF + cosine similarity)."""
+    return [KnowledgeHit(**hit) for hit in kb.search(q, top_k=top_k)]
 
 
 @api.post("/api/explain/{patient_id}", response_model=ExplanationOut, tags=["agent"])
@@ -301,12 +311,18 @@ def explain(patient_id: int) -> ExplanationOut:
     """
     row = _fetch_patient(patient_id)
     markdown, model_table, prob_table = _prediction_views(row)
-    text = agent_explain(markdown, model_table, prob_table)
+    outcome = agent_core.run(
+        markdown, model_table, prob_table,
+        metrics=METRICS, feature_labels=FEATURE_LABELS,
+    )
     return ExplanationOut(
         patient_id=patient_id,
         prediction=str(row["prediction"]),
-        enabled=bool(os.getenv("GROQ_API_KEY", "").strip()),
-        explanation=text,
+        enabled=outcome["enabled"],
+        explanation=outcome["text"],
+        tools_used=outcome["tools_used"],
+        steps=outcome["steps"],
+        model=outcome["model"],
     )
 
 

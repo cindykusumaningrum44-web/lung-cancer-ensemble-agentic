@@ -7,6 +7,9 @@ Aplikasi demonstrasi akademik untuk dataset `lung_cancer.csv`. Empat model base 
 ## Isi
 - `app.py`: UI Gradio, inference ensemble, database, PDF, dan agent Groq.
 - `api.py`: REST API FastAPI; memasang UI Gradio pada `/` sehingga satu container melayani UI + API.
+- `agent_core.py`: AI agent (loop tool-calling Groq, maks 3 putaran, 3 tool read-only).
+- `kb.py` + `data/knowledge_base.json`: Knowledge Base lokal 17 entri, retrieval TF-IDF + cosine similarity.
+- `tests/test_system.py`: pengujian keseluruhan sistem (23 pemeriksaan).
 - `models/train_ensemble.py`: training ensemble + perhitungan akurasi OOB tiap base classifier.
 - `artifacts/ensemble_model.joblib`: model terlatih.
 - `artifacts/metrics.json`: metrik evaluasi OOB dan holdout.
@@ -33,8 +36,10 @@ Browser ──► uvicorn (satu port) ──► FastAPI  /api/*   (+ /docs Swagg
 | GET | `/api/patients?limit=&offset=` | Riwayat prediksi (paginasi) |
 | GET | `/api/dashboard` | Statistik agregat |
 | GET | `/api/reports/{id}.pdf` | Unduh laporan PDF (dibuat ulang dari DB bila file hilang) |
-| GET | `/api/agent/status` | Apakah AI agent (Groq) aktif + daftar tool-nya |
-| POST | `/api/explain/{id}` | AI agent menjelaskan satu rekam prediksi (butuh `GROQ_API_KEY`) |
+| GET | `/api/agent/status` | Apakah AI agent (Groq) aktif + daftar tool + statistik KB |
+| POST | `/api/explain/{id}` | AI agent menjelaskan satu rekam prediksi (butuh `GROQ_API_KEY`); respons memuat `tools_used` + `steps` |
+| GET | `/api/knowledge?q=&top_k=` | Pencarian Knowledge Base lokal (selalu menyertakan sitasi `[KB-xx]`) |
+| GET | `/api/knowledge/topics` | Daftar seluruh entri Knowledge Base |
 
 Contoh panggilan API:
 ```bash
@@ -59,13 +64,53 @@ uvicorn api:app --reload --port 7860   # UI + API sekaligus
 ```
 Buka `http://127.0.0.1:7860` (UI) dan `http://127.0.0.1:7860/docs` (Swagger).
 
-## Aktifkan AI Agent Groq
-Atur environment variable (jangan hard-code API key):
+## Knowledge Base & Tools (agentic)
+
+**Knowledge Base** — `data/knowledge_base.json` berisi 17 entri Bahasa Indonesia (dataset, arti tiap
+fitur, metodologi ensemble, OOB vs holdout, keterbatasan/imbalance, etika & disclaimer, privasi,
+alur sistem, batas agent). Retrieval memakai TF-IDF (1–2 gram) + cosine similarity dari scikit-learn,
+jadi **tanpa API berbayar, tanpa embedding, dan deterministik**. Setiap hasil selalu membawa sitasi
+`[KB-xx]` sehingga jawaban agent dapat ditelusuri.
+
+Uji cepat tanpa server:
 ```bash
-GROQ_API_KEY=your_key
+python kb.py "akurasi oob"
+python kb.py "privasi data pasien"
+```
+
+**Tools yang tersedia untuk agent** (`agent_core.py`, semuanya read-only):
+
+| Tool | Fungsi |
+|---|---|
+| `get_model_evaluation` | metrik OOB tiap base classifier, holdout, ROC-AUC, confusion matrix |
+| `get_feature_dictionary` | kamus 15 nama fitur + label Indonesia |
+| `search_knowledge_base(query)` | pencarian KB, mengembalikan kutipan + sitasi `[KB-xx]` |
+
+Loop tool-calling dibatasi `MAX_STEPS = 3` putaran. Setiap jawaban agent diakhiri jejak
+`🔧 Tool agent yang dipanggil: ...`, dan `POST /api/explain/{id}` juga mengembalikan `tools_used`
++ `steps` sehingga bukti pemakaian tool bisa diverifikasi saat demo.
+
+Menambah entri KB cukup mengedit `data/knowledge_base.json` (field `id`, `title`, `tags`, `text`);
+index TF-IDF dibangun ulang otomatis saat aplikasi start.
+
+## Pengujian keseluruhan sistem
+```bash
+python tests/test_system.py                # 23 pemeriksaan, tanpa memanggil Groq
+python tests/test_system.py --with-groq    # ikut 1 panggilan Groq sungguhan (pakai kuota)
+```
+Mencakup: artefak model, konsistensi metrik vs dataset, prediksi & determinisme, validasi input,
+penyimpanan database, PDF, seluruh endpoint REST (termasuk 404/422), Knowledge Base, dan agent.
+Database/PDF pengujian diarahkan ke folder sementara agar data asli tidak tersentuh.
+
+## Aktifkan AI Agent Groq
+Salin `.env.example` menjadi `.env` lalu isi nilainya (`.env` sudah masuk `.gitignore`, jangan di-commit):
+```bash
+GROQ_API_KEY=<isi_api_key_groq_anda>
 GROQ_MODEL=llama-3.3-70b-versatile
 ```
-Agent memakai Groq tool-calling untuk memanggil dua tool lokal yang read-only: `get_model_evaluation` dan `get_feature_dictionary`. Jumlah iterasi dibatasi dua langkah. Jika API key tidak ada, prediksi utama tetap berfungsi.
+`app.py` memuat `.env` otomatis lewat `python-dotenv`. Jika API key tidak ada, prediksi utama tetap
+berfungsi (agent hanya membalas "belum aktif"). Di Heroku/Docker, isi lewat `heroku config:set`
+atau `-e` saat `docker run`; berkas `.env` tidak ikut dibangun ke image.
 
 ## Build & jalankan dengan Docker
 ```bash
