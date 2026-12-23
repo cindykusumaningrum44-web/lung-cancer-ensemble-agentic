@@ -1,3 +1,13 @@
+---
+title: Lung Cancer Ensemble
+emoji: 🫁
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Lung Cancer Ensemble — Agentic AI + Gradio
 
 Aplikasi demonstrasi akademik untuk dataset `lung_cancer.csv`. Empat model base classifier yang sudah dilatih dipakai untuk menghasilkan rata-rata probabilitas kelas. Aplikasi menampilkan akurasi OOB masing-masing base classifier, menyimpan rekam prediksi, membuat PDF, dan menyediakan AI agent penjelas berbasis Groq dengan tool calling terbatas.
