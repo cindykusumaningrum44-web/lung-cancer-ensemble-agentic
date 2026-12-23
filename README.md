@@ -158,7 +158,7 @@ Database/PDF pengujian diarahkan ke folder sementara agar data asli tidak tersen
 Salin `.env.example` menjadi `.env` lalu isi nilainya (`.env` sudah masuk `.gitignore`, jangan di-commit):
 ```bash
 GROQ_API_KEY=<isi_api_key_groq_anda>
-GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_MODEL=openai/gpt-oss-120b
 ```
 `app.py` memuat `.env` otomatis lewat `python-dotenv`. Jika API key tidak ada, prediksi utama tetap
 berfungsi (agent hanya membalas "belum aktif"). Di Heroku/Docker, isi lewat `heroku config:set`
@@ -186,7 +186,7 @@ heroku login
 heroku create nama-aplikasi-unik
 heroku stack:set container -a nama-aplikasi-unik
 heroku addons:create heroku-postgresql:essential-0 -a nama-aplikasi-unik
-heroku config:set GROQ_API_KEY=... GROQ_MODEL=llama-3.3-70b-versatile -a nama-aplikasi-unik
+heroku config:set GROQ_API_KEY=... GROQ_MODEL=openai/gpt-oss-120b -a nama-aplikasi-unik
 heroku git:remote -a nama-aplikasi-unik
 git push heroku main
 heroku open
