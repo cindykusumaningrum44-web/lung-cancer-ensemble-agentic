@@ -133,20 +133,27 @@ def run_ensemble(frame):
 def save_patient(patient_code, frame, prediction, probabilities, model_probabilities):
     created = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     features = {k: (v.item() if hasattr(v, "item") else v) for k, v in frame.iloc[0].to_dict().items()}
+    # PostgreSQL memakai RETURNING id, bukan LASTVAL(): Neon dengan connection
+    # pooler (PgBouncer, mode transaction) tidak menjamin LASTVAL() berada di
+    # sesi yang sama dengan INSERT.
+    sql = (
+        "INSERT INTO patients\n"
+        "    (created_at, patient_code, age, gender, prediction, probabilities, "
+        "model_probabilities, features)\n"
+        "VALUES (:created, :code, :age, :gender, :prediction, :probabilities, "
+        ":model_probabilities, :features)"
+        + (" RETURNING id" if IS_POSTGRES else "")
+    )
+    params = {
+        "created": created, "code": patient_code, "age": int(features["AGE"]),
+        "gender": str(features["GENDER"]), "prediction": prediction,
+        "probabilities": json.dumps(probabilities),
+        "model_probabilities": json.dumps(model_probabilities),
+        "features": json.dumps(features, ensure_ascii=False),
+    }
     with ENGINE.begin() as conn:
-        result = conn.execute(text("""
-            INSERT INTO patients
-            (created_at, patient_code, age, gender, prediction, probabilities, model_probabilities, features)
-            VALUES (:created, :code, :age, :gender, :prediction, :probabilities, :model_probabilities, :features)
-        """), {
-            "created": created, "code": patient_code, "age": int(features["AGE"]),
-            "gender": str(features["GENDER"]), "prediction": prediction,
-            "probabilities": json.dumps(probabilities), "model_probabilities": json.dumps(model_probabilities),
-            "features": json.dumps(features, ensure_ascii=False),
-        })
-        patient_id = result.lastrowid
-        if patient_id is None:  # PostgreSQL
-            patient_id = conn.execute(text("SELECT LASTVAL()")).scalar_one()
+        result = conn.execute(text(sql), params)
+        patient_id = result.scalar_one() if IS_POSTGRES else result.lastrowid
     return int(patient_id), created, features
 
 def make_pdf(patient_id, created, code, prediction, probs, per_model, features,
