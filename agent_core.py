@@ -19,7 +19,7 @@ import kb
 
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "openai/gpt-oss-120b"
-MAX_STEPS = 3
+MAX_STEPS = 5
 TIMEOUT_SECONDS = 40
 
 SYSTEM_PROMPT = (
@@ -259,6 +259,9 @@ def run(
 
     try:
         for step in range(1, MAX_STEPS + 1):
+            # Putaran terakhir: matikan tool supaya model WAJIB menjawab dengan teks,
+            # bukan memanggil tool lagi lalu kehabisan langkah.
+            last_step = step == MAX_STEPS
             response = requests.post(
                 ENDPOINT,
                 headers=headers,
@@ -266,7 +269,7 @@ def run(
                     "model": model_name(),
                     "messages": messages,
                     "tools": tools,
-                    "tool_choice": "auto",
+                    "tool_choice": "none" if last_step else "auto",
                     "temperature": 0.2,
                     "max_tokens": 700,
                 },
