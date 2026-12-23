@@ -7,7 +7,8 @@ Aplikasi demonstrasi akademik untuk dataset `lung_cancer.csv`. Empat model base 
 ## Isi
 - `app.py`: UI Gradio, inference ensemble, database, PDF, dan agent Groq.
 - `api.py`: REST API FastAPI; memasang UI Gradio pada `/` sehingga satu container melayani UI + API.
-- `agent_core.py`: AI agent (loop tool-calling Groq, maks 3 putaran, 3 tool read-only).
+- `agent_core.py`: AI agent (loop tool-calling Groq, maks 3 putaran, 5 tool read-only).
+- `explain.py`: Explainable AI — permutation importance (global) + ablation per pasien (lokal).
 - `kb.py` + `data/knowledge_base.json`: Knowledge Base lokal 17 entri, retrieval TF-IDF + cosine similarity.
 - `tests/test_system.py`: pengujian keseluruhan sistem (23 pemeriksaan).
 - `models/train_ensemble.py`: training ensemble + perhitungan akurasi OOB tiap base classifier.
@@ -36,6 +37,8 @@ Browser ──► uvicorn (satu port) ──► FastAPI  /api/*   (+ /docs Swagg
 | GET | `/api/patients?limit=&offset=` | Riwayat prediksi (paginasi) |
 | GET | `/api/dashboard` | Statistik agregat |
 | GET | `/api/reports/{id}.pdf` | Unduh laporan PDF (dibuat ulang dari DB bila file hilang) |
+| GET | `/api/xai/global` | Permutation importance tiap base classifier pada data holdout |
+| GET | `/api/xai/local/{id}` | Kontribusi fitur untuk satu rekam (dihitung dari DB + model nyata) |
 | GET | `/api/agent/status` | Apakah AI agent (Groq) aktif + daftar tool + statistik KB |
 | POST | `/api/explain/{id}` | AI agent menjelaskan satu rekam prediksi (butuh `GROQ_API_KEY`); respons memuat `tools_used` + `steps` |
 | GET | `/api/knowledge?q=&top_k=` | Pencarian Knowledge Base lokal (selalu menyertakan sitasi `[KB-xx]`) |
@@ -64,6 +67,35 @@ uvicorn api:app --reload --port 7860   # UI + API sekaligus
 ```
 Buka `http://127.0.0.1:7860` (UI) dan `http://127.0.0.1:7860/docs` (Swagger).
 
+## Explainable AI (XAI)
+
+Dua tingkat penjelasan, keduanya **model-agnostic** sehingga sah untuk keempat pipeline
+(random forest, extra trees, gradient boosting, logistic regression):
+
+1. **Global — permutation importance.** Setiap fitur diacak pada 62 baris holdout, lalu diukur
+   penurunan ROC-AUC **per base classifier** (20 ulangan, `sklearn.inspection.permutation_importance`).
+   Hasil di-cache ke `artifacts/permutation_importance_by_model.json`. Bukti: ALLERGY, ALCOHOL
+   CONSUMING, dan YELLOW_FINGERS adalah fitur paling berpengaruh; SMOKING justru ~0 karena
+   tumpang tindih informasi antar fitur.
+2. **Lokal — ablation per pasien.** Satu fitur diganti nilai acuan dari **data train** (mode untuk
+   biner/GENDER, median untuk AGE), lalu diukur `Δ probabilitas kelas hasil prediksi`. Delta positif =
+   fitur mendorong keluaran ke kelas prediksi; negatif = menahan.
+
+Tersedia di UI (tab **Explainable AI**, lengkap dengan grafik batang), di setiap prediksi
+(tabel kontribusi), di laporan PDF, dan lewat REST (`/api/xai/global`, `/api/xai/local/{id}`,
+serta field `contributions` pada `POST /api/predict`).
+
+> **SHAP tidak dipakai** karena menambah ~100 MB dependency (numba/llvmlite) pada image Heroku tanpa
+> menambah kesahihan untuk model ini; permutation importance dan ablation adalah metode model-agnostic
+> yang setara untuk tujuan menjelaskan kontribusi terhadap **keluaran model**. Jika kelompok ingin
+> menambahkannya: `pip install shap` lalu `shap.Explainer(model.predict_proba, X_train)`.
+> Semua angka XAI menjelaskan **kontribusi terhadap keluaran model, bukan penyebab penyakit**.
+
+Uji cepat tanpa server:
+```bash
+python explain.py
+```
+
 ## Knowledge Base & Tools (agentic)
 
 **Knowledge Base** — `data/knowledge_base.json` berisi 17 entri Bahasa Indonesia (dataset, arti tiap
@@ -85,6 +117,13 @@ python kb.py "privasi data pasien"
 | `get_model_evaluation` | metrik OOB tiap base classifier, holdout, ROC-AUC, confusion matrix |
 | `get_feature_dictionary` | kamus 15 nama fitur + label Indonesia |
 | `search_knowledge_base(query)` | pencarian KB, mengembalikan kutipan + sitasi `[KB-xx]` |
+| `get_patient_record(patient_id)` | **membaca database**: kode, usia, gender, prediksi, probabilitas, seluruh fitur |
+| `get_feature_contributions(patient_id, top_k)` | **menjalankan model**: kontribusi fitur rekam tersebut (ablation) |
+
+Dua tool terakhir adalah fungsi Python nyata (`app.patient_record`, `app.patient_contributions`)
+yang membaca database dan menjalankan keempat model — agent tidak boleh mengarang angka. Tools ini
+hanya didaftarkan bila ada `patient_id`, dan bila tidak ada konteks tool mengembalikan `error`
+alih-alih data palsu (lihat pengujian 9c).
 
 Loop tool-calling dibatasi `MAX_STEPS = 3` putaran. Setiap jawaban agent diakhiri jejak
 `🔧 Tool agent yang dipanggil: ...`, dan `POST /api/explain/{id}` juga mengembalikan `tools_used`
@@ -95,11 +134,13 @@ index TF-IDF dibangun ulang otomatis saat aplikasi start.
 
 ## Pengujian keseluruhan sistem
 ```bash
-python tests/test_system.py                # 23 pemeriksaan, tanpa memanggil Groq
+python tests/test_system.py                # 31 pemeriksaan, tanpa memanggil Groq
 python tests/test_system.py --with-groq    # ikut 1 panggilan Groq sungguhan (pakai kuota)
 ```
-Mencakup: artefak model, konsistensi metrik vs dataset, prediksi & determinisme, validasi input,
-penyimpanan database, PDF, seluruh endpoint REST (termasuk 404/422), Knowledge Base, dan agent.
+Mencakup 9 kelompok: (1) artefak & dataset, (2) model & validasi input, (3) database, (4) PDF,
+(5) seluruh endpoint REST termasuk 404/422, (6) Knowledge Base, (7) agent & status key,
+(8) **Explainable AI** (permutation importance, ablation, field `contributions`, isi PDF),
+(9) **agent terhubung ke database/model nyata** (tool membaca DB, bukan tebakan LLM).
 Database/PDF pengujian diarahkan ke folder sementara agar data asli tidak tersentuh.
 
 ## Aktifkan AI Agent Groq

@@ -51,6 +51,7 @@ import pandas as pd  # noqa: E402
 
 import app  # noqa: E402
 import agent_core  # noqa: E402
+import explain  # noqa: E402
 import kb  # noqa: E402
 import api  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -265,11 +266,12 @@ def _():
 
 
 # =============================== 7. agent ===================================
-@check("7a. Agent punya 3 tool terdaftar dan loop dibatasi")
+@check("7a. Agent punya 5 tool terdaftar dan loop dibatasi")
 def _():
     st = agent_core.status()
     names = st["tools"]
-    for expected in ("get_model_evaluation", "get_feature_dictionary", "search_knowledge_base"):
+    for expected in ("get_model_evaluation", "get_feature_dictionary", "search_knowledge_base",
+                     "get_patient_record", "get_feature_contributions"):
         assert expected in names, names
     assert st["max_steps"] == agent_core.MAX_STEPS <= 5
 
@@ -308,6 +310,115 @@ def _():
     print("     model :", body["model"])
     print("     tools :", body["tools_used"], "| putaran:", body["steps"])
     print("     jawaban:", body["explanation"][:160].replace("\n", " "), "...")
+
+
+# ============================= 8. explainable AI =============================
+@check("8a. Permutation importance global: 15 fitur, per base classifier, deterministik")
+def _():
+    imp = explain.global_importance()
+    assert len(imp) == 15, len(imp)
+    for model in app.MODELS:
+        assert f"imp__{model}" in imp.columns, model
+    means = list(imp["importance_mean"])
+    assert means == sorted(means, reverse=True), means
+    assert list(explain.global_importance()["feature"]) == list(imp["feature"]), "tidak deterministik"
+
+
+@check("8b. Atribusi lokal: 15 fitur, urut |delta|, konsisten dengan probabilitas ensemble")
+def _():
+    frame = app._clean_features({**{f: 2 for f in BINARY}, "AGE": 62, "GENDER": "M"})
+    contrib = explain.local_contributions(frame)
+    assert len(contrib) == 15, len(contrib)
+    deltas = [abs(c["delta"]) for c in contrib]
+    assert deltas == sorted(deltas, reverse=True), deltas
+    assert contrib == explain.local_contributions(frame), "tidak deterministik"
+    p = explain.ensemble_probability(frame)
+    assert abs(contrib[0]["probability_predicted_class"] - max(p, 1 - p)) < 1e-5
+    assert set(contrib[0]) == {"feature", "value", "reference", "probability_predicted_class",
+                              "probability_after_ablation", "delta"}
+
+
+@check("8c. REST XAI: kontribusi di /api/predict, /api/xai/global, /api/xai/local, 404")
+def _():
+    r = client.post("/api/predict", json=payload_all_tidak)
+    out = r.json()
+    STATE["xai_id"] = out["id"]
+    assert len(out["contributions"]) == 8, len(out["contributions"])
+    local = client.get(f"/api/xai/local/{out['id']}?top_k=3").json()
+    assert len(local["contributions"]) == 3
+    assert "bukan penyebab" in local["note"]
+    glob = client.get("/api/xai/global").json()
+    assert len(glob["rows"]) == 15, len(glob["rows"])
+    assert glob["method"].startswith("permutation importance")
+    assert client.get("/api/xai/local/999999").status_code == 404
+
+
+@check("8d. Laporan PDF memuat bagian kontribusi fitur (Explainable AI)")
+def _():
+    import reportlab.rl_config as rl_config
+    frame = app._clean_features({**{f: 2 for f in BINARY}, "AGE": 60, "GENDER": "F"})
+    pred, probs, per_model = app.run_ensemble(frame)
+    contrib = explain.local_contributions(frame)
+    rl_config.pageCompression = 0  # agar teks bisa diverifikasi langsung
+    try:
+        path = app.make_pdf(900001, "2026-01-01T00:00:00+07:00", "PDF-XAI", pred, probs,
+                            per_model, frame.iloc[0].to_dict(), contributions=contrib)
+        data = Path(path).read_bytes()
+    finally:
+        rl_config.pageCompression = 1
+    assert data[:5] == b"%PDF-"
+    assert b"Kontribusi fitur" in data, "bagian XAI tidak ada di PDF"
+    assert b"penyebab penyakit" in data, "disclaimer XAI tidak ada di PDF"
+
+
+# ===================== 9. agent terhubung ke fungsi nyata ====================
+@check("9a. Tool get_patient_record membaca database nyata, bukan tebakan LLM")
+def _():
+    from sqlalchemy import text as sql_text
+    pid = STATE["api_id"]
+    rec = app.patient_record(pid)
+    assert rec["id"] == pid and rec["prediction"] in ("YES", "NO"), rec
+    with app.ENGINE.connect() as conn:
+        row = conn.execute(sql_text("SELECT prediction, features FROM patients WHERE id = :p"),
+                           {"p": pid}).mappings().first()
+    assert row["prediction"] == rec["prediction"], (row["prediction"], rec["prediction"])
+    assert json.loads(row["features"]) == rec["features"], "fitur tidak sama dengan database"
+    assert "error" in app.patient_record(999999), "id asing harus menghasilkan error"
+
+
+@check("9b. Tool get_feature_contributions memakai data DB + model sebenarnya")
+def _():
+    pid = STATE["api_id"]
+    res = app.patient_contributions(pid, top_k=5)
+    assert len(res["contributions"]) == 5, res
+    expected = explain.contributions_for(app.patient_record(pid)["features"], top_k=5)
+    assert res["contributions"] == expected, "kontribusi tidak dihitung dari data DB"
+    assert "bukan penyebab" in res["note"]
+
+
+@check("9c. Tool executor agent menjalankan fungsi Python nyata + menolak tanpa konteks")
+def _():
+    pid = STATE["api_id"]
+    ctx = {"metrics": app.METRICS, "feature_labels": app.FEATURE_LABELS,
+           "patient_id": pid, "record_lookup": app.patient_record,
+           "contributions_lookup": app.patient_contributions}
+    rec = agent_core._execute_tool("get_patient_record", json.dumps({"patient_id": pid}), ctx)
+    assert rec["id"] == pid, rec
+    contrib = agent_core._execute_tool(
+        "get_feature_contributions", json.dumps({"patient_id": pid, "top_k": 3}), ctx)
+    assert len(contrib["contributions"]) == 3, contrib
+    hits = agent_core._execute_tool("search_knowledge_base", json.dumps({"query": "akurasi oob"}), ctx)
+    assert hits[0]["citation"].startswith("[KB-"), hits
+    assert "error" in agent_core._execute_tool("get_patient_record", "{}", {}), \
+        "tanpa konteks harus error, bukan data palsu"
+
+
+@check("9d. Tool pasien hanya didaftarkan bila ada patient_id")
+def _():
+    base = {s["function"]["name"] for s in agent_core.TOOL_SPECS}
+    patient = {s["function"]["name"] for s in agent_core.PATIENT_TOOL_SPECS}
+    assert not (base & patient), base & patient
+    assert len(base) == 3 and len(patient) == 2, (base, patient)
 
 
 # ============================== laporan akhir ===============================

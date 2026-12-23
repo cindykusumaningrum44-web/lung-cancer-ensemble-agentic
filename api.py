@@ -32,8 +32,10 @@ from app import (
     BINARY_FEATURES, CLASSES, ENGINE, FEATURE_LABELS, FEATURES, IS_POSTGRES,
     METRICS, MODELS, REPORT_DIR, demo, make_pdf, save_patient,
     _clean_features, run_ensemble, evaluation_table,
+    patient_contributions, patient_record,
 )
 import agent_core
+import explain
 import kb
 
 api = FastAPI(
@@ -101,6 +103,15 @@ class KnowledgeHit(BaseModel):
     citation: str
 
 
+class ContributionOut(BaseModel):
+    feature: str
+    value: Any
+    reference: Any
+    probability_predicted_class: float
+    probability_after_ablation: float
+    delta: float
+
+
 class PredictionOut(BaseModel):
     id: int
     created_at: str
@@ -111,6 +122,10 @@ class PredictionOut(BaseModel):
     mean_oob_accuracy: float
     holdout_accuracy: float
     report_url: str
+    contributions: list[ContributionOut] = Field(
+        default_factory=list,
+        description="Kontribusi fitur terhadap keluaran model (ablation), bukan penyebab penyakit.",
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -208,6 +223,9 @@ def predict(payload: PatientIn) -> PredictionOut:
     prediction, probs, per_model = run_ensemble(frame)
     patient_id, created, _features = save_patient(code, frame, prediction, probs, per_model)
 
+    contributions = [
+        ContributionOut(**c) for c in explain.local_contributions(frame)[:8]
+    ]
     scores = [
         BaseClassifierScore(
             name=name,
@@ -227,6 +245,7 @@ def predict(payload: PatientIn) -> PredictionOut:
         mean_oob_accuracy=float(METRICS.get("mean_oob_accuracy", 0)),
         holdout_accuracy=float(METRICS.get("holdout_accuracy", 0)),
         report_url=f"/api/reports/{patient_id}.pdf",
+        contributions=contributions,
     )
 
 
@@ -289,6 +308,27 @@ def agent_status() -> dict[str, Any]:
     return agent_core.status()
 
 
+@api.get("/api/xai/global", tags=["xai"])
+def xai_global() -> dict[str, Any]:
+    """Permutation importance per base classifier pada data holdout."""
+    table = explain.global_importance()
+    return {
+        "method": "permutation importance (ROC-AUC drop on holdout, 20 repeats)",
+        "n_samples": int((explain.artifact()["test_indices"]).__len__()),
+        "rows": table.to_dict(orient="records"),
+        "disclaimer": explain.disclaimer(),
+    }
+
+
+@api.get("/api/xai/local/{patient_id}", tags=["xai"])
+def xai_local(patient_id: int, top_k: int = Query(6, ge=1, le=15)) -> dict[str, Any]:
+    """Kontribusi fitur untuk satu rekam, dihitung dari data database + model nyata."""
+    result = patient_contributions(patient_id, top_k=top_k)
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
+
+
 @api.get("/api/knowledge/topics", tags=["knowledge"])
 def knowledge_topics() -> dict[str, Any]:
     return {"stats": kb.stats(), "topics": kb.topics()}
@@ -304,8 +344,10 @@ def knowledge_search(
 
 
 @api.post("/api/explain/{patient_id}", response_model=ExplanationOut, tags=["agent"])
-def explain(patient_id: int) -> ExplanationOut:
+def explain_patient(patient_id: int) -> ExplanationOut:
     """Jalankan AI agent (Groq + tool calling) untuk menjelaskan satu rekam prediksi.
+
+    Nama fungsi sengaja bukan `explain` agar tidak menutupi modul `explain.py`.
 
     Agent tidak boleh mendiagnosis; hanya menjelaskan hasil model dan keterbatasannya.
     """
@@ -314,6 +356,9 @@ def explain(patient_id: int) -> ExplanationOut:
     outcome = agent_core.run(
         markdown, model_table, prob_table,
         metrics=METRICS, feature_labels=FEATURE_LABELS,
+        patient_id=patient_id,
+        record_lookup=patient_record,
+        contributions_lookup=patient_contributions,
     )
     return ExplanationOut(
         patient_id=patient_id,

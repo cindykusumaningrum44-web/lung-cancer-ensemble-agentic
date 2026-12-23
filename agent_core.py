@@ -25,11 +25,17 @@ TIMEOUT_SECONDS = 40
 SYSTEM_PROMPT = (
     "Anda adalah AI agent edukasi untuk membantu membaca hasil model machine learning "
     "prediksi LUNG_CANCER. Anda bukan dokter. Jangan mendiagnosis, jangan menentukan "
-    "terapi atau obat, jangan menyatakan kondisi pasien pasti sakit atau pasti sehat. "
-    "Gunakan tool yang tersedia bila perlu data metrik, arti fitur, atau rujukan konsep. "
-    "Sebutkan selalu keterbatasan dataset: jumlah kecil, kelas tidak seimbang, dan "
-    "akurasi OOB bukan akurasi klinis. Jika pasien tampak punya keluhan nyata, sarankan "
-    "konsultasi ke tenaga medis. Jawab ringkas dalam Bahasa Indonesia, maksimal 200 kata."
+    "terapi atau obat, jangan menyatakan kondisi pasien pasti sakit atau pasti sehat.\n\n"
+    "ATURAN DATA: jangan mengandalkan ringkasan di pesan ini saja. Bila tersedia ID rekam, "
+    "WAJIB panggil get_patient_record dan get_feature_contributions lebih dulu, lalu "
+    "dasarkan jawaban pada angka yang dikembalikan tool tersebut. Bila angka di ringkasan "
+    "berbeda dengan database, sebutkan bahwa database yang menjadi acuan. "
+    "Untuk metrik pakai get_model_evaluation, untuk arti fitur pakai get_feature_dictionary, "
+    "untuk konsep/etika/privasi pakai search_knowledge_base dan sitasi [KB-xx] yang diberikan.\n\n"
+    "Jelaskan bahwa kontribusi fitur adalah pengaruh terhadap keluaran model, bukan penyebab "
+    "penyakit. Sebutkan keterbatasan dataset: jumlah kecil, kelas tidak seimbang, dan akurasi "
+    "OOB bukan akurasi klinis. Jika pasien tampak punya keluhan nyata, sarankan konsultasi ke "
+    "tenaga medis. Jawab ringkas dalam Bahasa Indonesia, maksimal 200 kata."
 )
 
 TOOL_SPECS: list[dict[str, Any]] = [
@@ -73,6 +79,45 @@ TOOL_SPECS: list[dict[str, Any]] = [
 ]
 
 
+PATIENT_TOOL_SPECS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_patient_record",
+            "description": "Baca rekam pasien yang tersimpan di database: kode, usia, gender, "
+                           "prediksi, probabilitas, dan seluruh nilai fitur. Gunakan ini untuk "
+                           "memverifikasi data aktual, bukan menebak.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patient_id": {"type": "integer", "description": "ID rekam prediksi"}
+                },
+                "required": ["patient_id"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_feature_contributions",
+            "description": "Hitung kontribusi tiap fitur terhadap keluaran model untuk satu "
+                           "rekam (metode ablation pada model sebenarnya), diurutkan dari "
+                           "pengaruh terbesar. Kontribusi bukan penyebab penyakit.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patient_id": {"type": "integer", "description": "ID rekam prediksi"},
+                    "top_k": {"type": "integer", "description": "Jumlah fitur teratas (default 6)"},
+                },
+                "required": ["patient_id"],
+                "additionalProperties": False,
+            },
+        },
+    },
+]
+
+
 def api_key() -> str:
     return os.getenv("GROQ_API_KEY", "").strip()
 
@@ -90,7 +135,7 @@ def status() -> dict[str, Any]:
         "enabled": is_enabled(),
         "model": model_name(),
         "provider": "Groq (OpenAI-compatible chat completions)",
-        "tools": [spec["function"]["name"] for spec in TOOL_SPECS],
+        "tools": [spec["function"]["name"] for spec in TOOL_SPECS + PATIENT_TOOL_SPECS],
         "max_steps": MAX_STEPS,
         "knowledge_base": kb.stats(),
         "note": (
@@ -117,6 +162,22 @@ def _execute_tool(name: str, raw_args: str, context: dict[str, Any]) -> Any:
         return context["feature_labels"]
     if name == "search_knowledge_base":
         return kb.search(str(args.get("query", "")), top_k=3)
+    if name == "get_patient_record":
+        lookup = context.get("record_lookup")
+        if lookup is None:
+            return {"error": "Tool rekam pasien tidak tersedia pada konteks ini."}
+        pid = args.get("patient_id", context.get("patient_id"))
+        return lookup(pid)
+    if name == "get_feature_contributions":
+        lookup = context.get("contributions_lookup")
+        if lookup is None:
+            return {"error": "Tool kontribusi fitur tidak tersedia pada konteks ini."}
+        pid = args.get("patient_id", context.get("patient_id"))
+        try:
+            top_k = int(args.get("top_k", 6))
+        except (TypeError, ValueError):
+            top_k = 6
+        return lookup(pid, top_k=top_k)
     return {"error": f"Tool tidak dikenal: {name}"}
 
 
@@ -140,8 +201,15 @@ def run(
     *,
     metrics: dict[str, Any],
     feature_labels: dict[str, str],
+    patient_id: int | None = None,
+    record_lookup: Callable[[Any], Any] | None = None,
+    contributions_lookup: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
-    """Jalankan agent dan kembalikan teks + jejak tool yang dipakai."""
+    """Jalankan agent dan kembalikan teks + jejak tool yang dipakai.
+
+    `record_lookup`/`contributions_lookup` adalah fungsi Python nyata yang membaca
+    database dan model, sehingga agent tidak mengarang data.
+    """
     if not is_enabled():
         return {
             "enabled": False,
@@ -164,6 +232,9 @@ def run(
         {
             "role": "user",
             "content": (
+                (f"Bahas rekam prediksi ID {patient_id}. Verifikasi lewat tool "
+                 "get_patient_record dan get_feature_contributions sebelum menjawab.\n\n"
+                 if patient_id is not None else "") +
                 "Jelaskan ringkasan prediksi ini secara ringkas dan hati-hati. "
                 "Gunakan tool bila perlu merujuk metrik, arti fitur, atau konsep.\n\n"
                 f"Ringkasan:\n{result_markdown}\n\n"
@@ -173,7 +244,16 @@ def run(
         },
     ]
 
-    context = {"metrics": metrics, "feature_labels": feature_labels}
+    context = {
+        "metrics": metrics,
+        "feature_labels": feature_labels,
+        "patient_id": patient_id,
+        "record_lookup": record_lookup,
+        "contributions_lookup": contributions_lookup,
+    }
+    tools = list(TOOL_SPECS)
+    if patient_id is not None and (record_lookup or contributions_lookup):
+        tools += PATIENT_TOOL_SPECS
     headers = {"Authorization": f"Bearer {api_key()}", "Content-Type": "application/json"}
     tools_used: list[str] = []
 
@@ -185,7 +265,7 @@ def run(
                 json={
                     "model": model_name(),
                     "messages": messages,
-                    "tools": TOOL_SPECS,
+                    "tools": tools,
                     "tool_choice": "auto",
                     "temperature": 0.2,
                     "max_tokens": 700,

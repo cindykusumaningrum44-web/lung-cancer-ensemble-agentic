@@ -1,0 +1,178 @@
+{
+  "metric": "roc_auc drop on holdout (permutation, n_repeats=20)",
+  "n_samples": 62,
+  "random_state": 42,
+  "models": [
+    "Random Forest",
+    "Extra Trees",
+    "Gradient Boosting",
+    "Logistic Regression"
+  ],
+  "rows": [
+    {
+      "feature": "ALLERGY",
+      "importance_mean": 0.03718171296296295,
+      "importance_std": 0.031263245756756285,
+      "min_model": "Logistic Regression",
+      "max_model": "Gradient Boosting",
+      "imp__Random Forest": 0.03501157407407399,
+      "imp__Extra Trees": 0.021932870370370488,
+      "imp__Gradient Boosting": 0.08784722222222215,
+      "imp__Logistic Regression": 0.003935185185185169
+    },
+    {
+      "feature": "ALCOHOL CONSUMING",
+      "importance_mean": 0.033955439814814796,
+      "importance_std": 0.012660747252912144,
+      "min_model": "Gradient Boosting",
+      "max_model": "Logistic Regression",
+      "imp__Random Forest": 0.02806712962962956,
+      "imp__Extra Trees": 0.03425925925925936,
+      "imp__Gradient Boosting": 0.019560185185185115,
+      "imp__Logistic Regression": 0.05393518518518516
+    },
+    {
+      "feature": "YELLOW_FINGERS",
+      "importance_mean": 0.0317997685185185,
+      "importance_std": 0.006484258147797611,
+      "min_model": "Extra Trees",
+      "max_model": "Random Forest",
+      "imp__Random Forest": 0.041087962962962875,
+      "imp__Extra Trees": 0.02314814814814826,
+      "imp__Gradient Boosting": 0.029629629629629544,
+      "imp__Logistic Regression": 0.03333333333333331
+    },
+    {
+      "feature": "FATIGUE",
+      "importance_mean": 0.02565104166666664,
+      "importance_std": 0.028023286173135025,
+      "min_model": "Random Forest",
+      "max_model": "Logistic Regression",
+      "imp__Random Forest": -0.0019097222222222987,
+      "imp__Extra Trees": -0.0005787037037036036,
+      "imp__Gradient Boosting": 0.041435185185185096,
+      "imp__Logistic Regression": 0.06365740740740737
+    },
+    {
+      "feature": "SWALLOWING DIFFICULTY",
+      "importance_mean": 0.02455150462962961,
+      "importance_std": 0.007717874193460283,
+      "min_model": "Random Forest",
+      "max_model": "Extra Trees",
+      "imp__Random Forest": 0.012094907407407336,
+      "imp__Extra Trees": 0.0332175925925927,
+      "imp__Gradient Boosting": 0.025810185185185096,
+      "imp__Logistic Regression": 0.027083333333333303
+    },
+    {
+      "feature": "WHEEZING",
+      "importance_mean": 0.012094907407407388,
+      "importance_std": 0.007050929345710652,
+      "min_model": "Gradient Boosting",
+      "max_model": "Random Forest",
+      "imp__Random Forest": 0.019444444444444382,
+      "imp__Extra Trees": 0.018634259259259368,
+      "imp__Gradient Boosting": 0.0034722222222221266,
+      "imp__Logistic Regression": 0.00682870370370367
+    },
+    {
+      "feature": "COUGHING",
+      "importance_mean": 0.007421874999999974,
+      "importance_std": 0.00387047987084544,
+      "min_model": "Random Forest",
+      "max_model": "Logistic Regression",
+      "imp__Random Forest": 0.002662037037036963,
+      "imp__Extra Trees": 0.0050347222222223206,
+      "imp__Gradient Boosting": 0.009259259259259167,
+      "imp__Logistic Regression": 0.012731481481481444
+    },
+    {
+      "feature": "CHRONIC DISEASE",
+      "importance_mean": 0.006799768518518505,
+      "importance_std": 0.0049668322104958335,
+      "min_model": "Logistic Regression",
+      "max_model": "Random Forest",
+      "imp__Random Forest": 0.012905092592592532,
+      "imp__Extra Trees": 0.009664351851851966,
+      "imp__Gradient Boosting": 0.004861111111111033,
+      "imp__Logistic Regression": -0.00023148148148150472
+    },
+    {
+      "feature": "ANXIETY",
+      "importance_mean": 0.0033130787037037065,
+      "importance_std": 0.004251281835548314,
+      "min_model": "Logistic Regression",
+      "max_model": "Random Forest",
+      "imp__Random Forest": 0.010011574074073992,
+      "imp__Extra Trees": 0.003935185185185314,
+      "imp__Gradient Boosting": 0.0,
+      "imp__Logistic Regression": -0.0006944444444444808
+    },
+    {
+      "feature": "CHEST PAIN",
+      "importance_mean": 0.0006365740740740532,
+      "importance_std": 0.002520186526379293,
+      "min_model": "Random Forest",
+      "max_model": "Gradient Boosting",
+      "imp__Random Forest": -0.003645833333333437,
+      "imp__Extra Trees": 0.002372685185185319,
+      "imp__Gradient Boosting": 0.002546296296296202,
+      "imp__Logistic Regression": 0.0012731481481481287
+    },
+    {
+      "feature": "AGE",
+      "importance_mean": 7.233796296295635e-05,
+      "importance_std": 0.018603338330396933,
+      "min_model": "Gradient Boosting",
+      "max_model": "Random Forest",
+      "imp__Random Forest": 0.019039351851851776,
+      "imp__Extra Trees": 0.004282407407407529,
+      "imp__Gradient Boosting": -0.03072916666666673,
+      "imp__Logistic Regression": 0.00769675925925925
+    },
+    {
+      "feature": "PEER_PRESSURE",
+      "importance_mean": -0.0002604166666666883,
+      "importance_std": 0.006546453759925753,
+      "min_model": "Extra Trees",
+      "max_model": "Gradient Boosting",
+      "imp__Random Forest": 0.0004629629629628651,
+      "imp__Extra Trees": -0.010879629629629507,
+      "imp__Gradient Boosting": 0.00682870370370362,
+      "imp__Logistic Regression": 0.0025462962962962687
+    },
+    {
+      "feature": "SHORTNESS OF BREATH",
+      "importance_mean": -0.0007957175925926083,
+      "importance_std": 0.0024423678876007862,
+      "min_model": "Extra Trees",
+      "max_model": "Gradient Boosting",
+      "imp__Random Forest": -0.0008101851851852581,
+      "imp__Extra Trees": -0.004571759259259139,
+      "imp__Gradient Boosting": 0.0021990740740739645,
+      "imp__Logistic Regression": 0.0
+    },
+    {
+      "feature": "SMOKING",
+      "importance_mean": -0.0034288194444444583,
+      "importance_std": 0.003925252775412962,
+      "min_model": "Extra Trees",
+      "max_model": "Logistic Regression",
+      "imp__Random Forest": -0.004166666666666724,
+      "imp__Extra Trees": -0.007581018518518423,
+      "imp__Gradient Boosting": -0.004976851851851927,
+      "imp__Logistic Regression": 0.0030092592592592393
+    },
+    {
+      "feature": "GENDER",
+      "importance_mean": -0.0034866898148148097,
+      "importance_std": 0.003165560834351976,
+      "min_model": "Extra Trees",
+      "max_model": "Gradient Boosting",
+      "imp__Random Forest": -0.004976851851851932,
+      "imp__Extra Trees": -0.007928240740740633,
+      "imp__Gradient Boosting": 0.0,
+      "imp__Logistic Regression": -0.001041666666666674
+    }
+  ]
+}

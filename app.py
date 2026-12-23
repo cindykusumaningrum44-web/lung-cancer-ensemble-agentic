@@ -22,6 +22,7 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from sqlalchemy import create_engine, text
 import kb
 import agent_core
+import explain
 
 ROOT = Path(__file__).resolve().parent
 
@@ -148,7 +149,8 @@ def save_patient(patient_code, frame, prediction, probabilities, model_probabili
             patient_id = conn.execute(text("SELECT LASTVAL()")).scalar_one()
     return int(patient_id), created, features
 
-def make_pdf(patient_id, created, code, prediction, probs, per_model, features):
+def make_pdf(patient_id, created, code, prediction, probs, per_model, features,
+             contributions=None):
     path = REPORT_DIR / f"prediction_{patient_id}.pdf"
     doc = SimpleDocTemplate(str(path), pagesize=A4, rightMargin=1.5*cm, leftMargin=1.5*cm,
                             topMargin=1.5*cm, bottomMargin=1.5*cm)
@@ -180,6 +182,23 @@ def make_pdf(patient_id, created, code, prediction, probs, per_model, features):
         score = METRICS.get("oob_accuracy", {}).get(name)
         rows.append([name, f"{score*100:.2f}%" if score is not None else "N/A", f"{p[prediction]*100:.2f}%"])
     story += [Paragraph("Evaluasi individu base classifier", styles["Heading2"]), add_table(rows), Spacer(1,10)]
+    if contributions:
+        crow = [["Fitur", "Nilai pasien", "Acuan", "Δ probabilitas", "Arah"]]
+        for c in contributions[:8]:
+            crow.append([
+                FEATURE_LABELS.get(c["feature"], c["feature"]),
+                str(c["value"]), str(c["reference"]),
+                f"{c['delta'] * 100:+.2f} poin",
+                "mendorong" if c["delta"] > 0 else ("menahan" if c["delta"] < 0 else "netral"),
+            ])
+        story += [
+            Paragraph("Kontribusi fitur terhadap keluaran model (Explainable AI)",
+                      styles["Heading2"]),
+            Paragraph(html.escape(explain.disclaimer()), styles["BodyText"]),
+            Spacer(1, 6),
+            add_table(crow, [5.0*cm, 2.6*cm, 2.6*cm, 3.2*cm, 3.0*cm]),
+            Spacer(1, 12),
+        ]
     story += [Paragraph("Input fitur pasien", styles["Heading2"]),
               add_table([["Fitur", "Nilai"]] + [[FEATURE_LABELS.get(k,k), html.escape(str(v))] for k,v in features.items()],
                         [8*cm, 8*cm]), Spacer(1,12),
@@ -202,6 +221,7 @@ def predict_patient(patient_code, age, gender, *binary_values):
     except (ValueError, TypeError) as exc:
         raise gr.Error(str(exc))
     prediction, probs, per_model = run_ensemble(frame)
+    contributions = explain.local_contributions(frame)
     patient_id, created, features = save_patient(code, frame, prediction, probs, per_model)
     model_rows = []
     for name, p in per_model.items():
@@ -215,9 +235,12 @@ def predict_patient(patient_code, age, gender, *binary_values):
                f"Rata-rata akurasi OOB base classifier: **{mean_oob*100:.2f}%**\n\n"
                "Probabilitas model bukan probabilitas klinis terkalibrasi dan tidak menunjukkan kepastian penyakit. "
                "Hasil ini hanya untuk demonstrasi/edukasi, bukan diagnosis.")
-    pdf = make_pdf(patient_id, created, code, prediction, probs, per_model, features)
+    pdf = make_pdf(patient_id, created, code, prediction, probs, per_model, features,
+                   contributions=contributions)
+    contrib_df = explain.local_table(contributions[:8], FEATURE_LABELS)
     return summary, pd.DataFrame(model_rows, columns=["Base classifier", "Akurasi OOB", "Probabilitas kelas prediksi"]), \
-        pd.DataFrame(prob_rows, columns=["Kelas", "Probabilitas ensemble"]), pdf, f"Data tersimpan (ID {patient_id})."
+        pd.DataFrame(prob_rows, columns=["Kelas", "Probabilitas ensemble"]), pdf, \
+        f"Data tersimpan (ID {patient_id}).", contrib_df, patient_id
 
 def history():
     with ENGINE.connect() as conn:
@@ -313,11 +336,74 @@ def dashboard_overview():
 > pada dataset demonstrasi, bukan diagnosis klinis.
 """
     return summary, recent
-def agent_explain(result_markdown, model_table, prob_table):
-    """Delegasi ke agent_core: loop tool-calling Groq dengan 3 tool lokal."""
+def patient_record(patient_id):
+    """Baca rekam pasien yang benar-benar tersimpan di database (sumber data agent)."""
+    try:
+        pid = int(patient_id)
+    except (TypeError, ValueError):
+        return {"error": "patient_id harus berupa angka."}
+    with ENGINE.connect() as conn:
+        row = conn.execute(text("""
+            SELECT id, created_at, patient_code, age, gender, prediction,
+                   probabilities, model_probabilities, features
+            FROM patients WHERE id = :pid
+        """), {"pid": pid}).mappings().first()
+    if row is None:
+        return {"error": f"Rekam id {pid} tidak ditemukan di database."}
+    data = dict(row)
+    for key in ("features", "probabilities", "model_probabilities"):
+        data[key] = json.loads(data[key])
+    return data
+
+
+def patient_contributions(patient_id, top_k=6):
+    """Hitung kontribusi fitur dari data pasien di database, bukan dari teks LLM."""
+    record = patient_record(patient_id)
+    if "error" in record:
+        return record
+    return {
+        "patient_id": record["id"],
+        "patient_code": record["patient_code"],
+        "prediction": record["prediction"],
+        "method": "ablation: satu fitur diganti nilai acuan data train, "
+                  "lalu diukur perubahan probabilitas kelas hasil prediksi",
+        "note": explain.disclaimer(),
+        "contributions": explain.contributions_for(record["features"], top_k=top_k),
+    }
+
+
+def xai_global_table():
+    return explain.global_importance_table()
+
+
+def xai_local_table(patient_id):
+    try:
+        pid = int(patient_id or 0)
+    except (TypeError, ValueError):
+        raise gr.Error("ID rekam prediksi harus berupa angka.")
+    if pid <= 0:
+        raise gr.Error("Isi ID rekam prediksi (lihat tab Riwayat pasien).")
+    result = patient_contributions(pid)
+    if "error" in result:
+        raise gr.Error(result["error"])
+    summary = (f"### Rekam ID {pid} — prediksi **{result['prediction']}**\n\n"
+               f"Metode: {result['method']}\n\n{explain.disclaimer()}")
+    return explain.local_table(result["contributions"], FEATURE_LABELS), summary
+
+
+def agent_explain(result_markdown, model_table, prob_table, patient_id=None):
+    """Delegasi ke agent_core: loop tool-calling Groq dengan 5 tool lokal."""
+    pid = None
+    try:
+        pid = int(patient_id) if patient_id not in (None, "", 0) else None
+    except (TypeError, ValueError):
+        pid = None
     outcome = agent_core.run(
         result_markdown, model_table, prob_table,
         metrics=METRICS, feature_labels=FEATURE_LABELS,
+        patient_id=pid,
+        record_lookup=patient_record,
+        contributions_lookup=patient_contributions,
     )
     return outcome["text"]
 
@@ -399,14 +485,22 @@ with gr.Blocks(title="Lung Cancer Ensemble AI", theme=gr.themes.Soft()) as demo:
             with gr.Row():
                 model_table = gr.Dataframe(label="Akurasi OOB & probabilitas per base classifier", interactive=False)
                 prob_table = gr.Dataframe(label="Probabilitas ensemble", interactive=False)
+            contrib_table = gr.Dataframe(
+                label="Explainable AI — kontribusi fitur terhadap keluaran model (bukan penyebab penyakit)",
+                interactive=False,
+            )
             pdf_file = gr.File(label="Unduh laporan PDF")
             save_status = gr.Markdown()
+            patient_id_state = gr.Number(value=None, visible=False)
             agent_btn = gr.Button("Jalankan AI Agent — jelaskan hasil")
             agent_output = gr.Markdown()
             predict_inputs = [patient_code, age, gender] + [controls[f] for f in BINARY_FEATURES]
             predict_btn.click(predict_patient, inputs=predict_inputs,
-                              outputs=[result, model_table, prob_table, pdf_file, save_status])
-            agent_btn.click(agent_explain, inputs=[result, model_table, prob_table], outputs=agent_output)
+                              outputs=[result, model_table, prob_table, pdf_file, save_status,
+                                       contrib_table, patient_id_state])
+            agent_btn.click(agent_explain,
+                            inputs=[result, model_table, prob_table, patient_id_state],
+                            outputs=agent_output)
 
         with gr.Tab("Evaluasi model"):
             gr.Markdown("### Evaluasi base classifier")
@@ -430,6 +524,30 @@ with gr.Blocks(title="Lung Cancer Ensemble AI", theme=gr.themes.Soft()) as demo:
             history_table = gr.Dataframe(value=history(), interactive=False)
             gr.Button("Refresh riwayat").click(history, outputs=history_table)
 
+        with gr.Tab("Explainable AI"):
+            gr.Markdown(
+                "### Kontribusi fitur — global (permutation importance, data holdout)\n"
+                "Setiap fitur diacak pada 62 baris holdout, lalu diukur penurunan ROC-AUC "
+                "tiap base classifier. Angka = **kontribusi terhadap keluaran model**, "
+                "bukan penyebab penyakit."
+            )
+            global_table = explain.global_importance_table()
+            with gr.Row():
+                gr.Dataframe(value=global_table, interactive=False, label="Permutation importance per model")
+                gr.BarPlot(
+                    global_table,
+                    x="Fitur",
+                    y="Kontribusi rata-rata (Δ ROC-AUC)",
+                    title="Permutation importance (rata-rata 4 base classifier)",
+                    height=420,
+                )
+            gr.Markdown("### Kontribusi fitur — per pasien (metode ablation)")
+            with gr.Row():
+                xai_pid = gr.Number(label="ID rekam prediksi", precision=0, value=1, scale=1)
+                xai_btn = gr.Button("Jelaskan rekam ini", variant="primary", scale=1)
+            xai_summary = gr.Markdown(explain.disclaimer())
+            xai_result = gr.Dataframe(label="Kontribusi fitur", interactive=False)
+            xai_btn.click(xai_local_table, inputs=xai_pid, outputs=[xai_result, xai_summary])
         with gr.Tab("Knowledge Base"):
             kb_stat = kb.stats()
             gr.Markdown(
