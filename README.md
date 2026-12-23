@@ -33,6 +33,8 @@ Browser ──► uvicorn (satu port) ──► FastAPI  /api/*   (+ /docs Swagg
 | GET | `/api/patients?limit=&offset=` | Riwayat prediksi (paginasi) |
 | GET | `/api/dashboard` | Statistik agregat |
 | GET | `/api/reports/{id}.pdf` | Unduh laporan PDF (dibuat ulang dari DB bila file hilang) |
+| GET | `/api/agent/status` | Apakah AI agent (Groq) aktif + daftar tool-nya |
+| POST | `/api/explain/{id}` | AI agent menjelaskan satu rekam prediksi (butuh `GROQ_API_KEY`) |
 
 Contoh panggilan API:
 ```bash

@@ -15,8 +15,8 @@ Jalankan lokal:  uvicorn api:app --reload --port 7860
 """
 from __future__ import annotations
 
-import html as html_lib
 import json
+import os
 from datetime import datetime, timezone
 from typing import Any
 
@@ -30,8 +30,8 @@ from sqlalchemy import text
 import app as core
 from app import (
     BINARY_FEATURES, CLASSES, ENGINE, FEATURE_LABELS, FEATURES, IS_POSTGRES,
-    METRICS, MODELS, REPORT_DIR, demo, make_pdf, save_patient, _clean_features,
-    run_ensemble, evaluation_table,
+    METRICS, MODELS, REPORT_DIR, agent_explain, demo, make_pdf, save_patient,
+    _clean_features, run_ensemble, evaluation_table,
 )
 
 api = FastAPI(
@@ -78,6 +78,21 @@ class BaseClassifierScore(BaseModel):
     oob_accuracy: float | None
     oob_sample_count: int | None
     probability_on_prediction: float
+
+
+class AgentStatusOut(BaseModel):
+    enabled: bool
+    model: str
+    provider: str
+    tools: list[str]
+    note: str
+
+
+class ExplanationOut(BaseModel):
+    patient_id: int
+    prediction: str
+    enabled: bool
+    explanation: str
 
 
 class PredictionOut(BaseModel):
@@ -237,6 +252,62 @@ def dashboard() -> dict[str, Any]:
         "holdout_accuracy": METRICS.get("holdout_accuracy"),
         "database": "PostgreSQL" if IS_POSTGRES else "SQLite",
     }
+
+
+def _prediction_views(row: dict[str, Any]) -> tuple[str, pd.DataFrame, pd.DataFrame]:
+    """Bangun ringkasan + tabel yang bentuknya sama dengan output UI Gradio."""
+    prediction = str(row["prediction"])
+    probs = json.loads(row["probabilities"])
+    per_model = json.loads(row["model_probabilities"])
+    mean_oob = METRICS.get("mean_oob_accuracy", 0)
+    markdown = (
+        f"## Hasil prediksi: **{prediction}**\n\n"
+        f"ID rekam prediksi: **{row['id']}** · "
+        f"Rata-rata akurasi OOB base classifier: **{mean_oob * 100:.2f}%**"
+    )
+    model_rows = [
+        [name, f"{METRICS.get('oob_accuracy', {}).get(name, 0) * 100:.2f}%",
+         f"{per_model[name][prediction] * 100:.2f}%"]
+        for name in per_model
+    ]
+    model_table = pd.DataFrame(model_rows, columns=["Base classifier", "Akurasi OOB",
+                                                     "Probabilitas kelas prediksi"])
+    prob_table = pd.DataFrame([[cls, f"{p * 100:.2f}%"] for cls, p in probs.items()],
+                              columns=["Kelas", "Probabilitas ensemble"])
+    return markdown, model_table, prob_table
+
+
+@api.get("/api/agent/status", response_model=AgentStatusOut, tags=["agent"])
+def agent_status() -> AgentStatusOut:
+    enabled = bool(os.getenv("GROQ_API_KEY", "").strip())
+    return AgentStatusOut(
+        enabled=enabled,
+        model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+        provider="Groq (OpenAI-compatible chat completions)",
+        tools=["get_model_evaluation", "get_feature_dictionary"],
+        note=(
+            "Agent aktif. Loop tool-calling dibatasi 2 putaran."
+            if enabled else
+            "GROQ_API_KEY belum diset; prediksi tetap berjalan tanpa penjelasan AI."
+        ),
+    )
+
+
+@api.post("/api/explain/{patient_id}", response_model=ExplanationOut, tags=["agent"])
+def explain(patient_id: int) -> ExplanationOut:
+    """Jalankan AI agent (Groq + tool calling) untuk menjelaskan satu rekam prediksi.
+
+    Agent tidak boleh mendiagnosis; hanya menjelaskan hasil model dan keterbatasannya.
+    """
+    row = _fetch_patient(patient_id)
+    markdown, model_table, prob_table = _prediction_views(row)
+    text = agent_explain(markdown, model_table, prob_table)
+    return ExplanationOut(
+        patient_id=patient_id,
+        prediction=str(row["prediction"]),
+        enabled=bool(os.getenv("GROQ_API_KEY", "").strip()),
+        explanation=text,
+    )
 
 
 @api.get("/api/reports/{patient_id}.pdf", tags=["report"],
