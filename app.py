@@ -24,6 +24,18 @@ import kb
 import agent_core
 import explain
 
+# Hugging Face Space dengan hardware ZeroGPU mensyaratkan minimal satu fungsi
+# ber-dekorator @spaces.GPU terdeteksi saat startup. Aplikasi ini murni CPU,
+# jadi cukup dekorator no-op (tidak pernah dipanggil).
+try:  # modul `spaces` hanya tersedia di runtime HF Spaces
+    import spaces as _spaces
+
+    @_spaces.GPU
+    def _hf_gpu_noop():
+        return None
+except ImportError:
+    pass
+
 ROOT = Path(__file__).resolve().parent
 
 # Muat berkas .env bila ada (untuk lokal). Di Docker/Heroku variabel datang dari
