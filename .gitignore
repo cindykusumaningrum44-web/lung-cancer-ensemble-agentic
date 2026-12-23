@@ -7,3 +7,4 @@ generated_reports/
 *.log
 .freepi/
 payload.json
+node_modules/
