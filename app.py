@@ -24,6 +24,18 @@ import kb
 import agent_core
 import explain
 
+# Hugging Face Space dengan hardware ZeroGPU mensyaratkan minimal satu fungsi
+# ber-dekorator @spaces.GPU terdeteksi saat startup. Aplikasi ini murni CPU,
+# jadi cukup dekorator no-op (tidak pernah dipanggil).
+try:  # modul `spaces` hanya tersedia di runtime HF Spaces
+    import spaces as _spaces
+
+    @_spaces.GPU
+    def _hf_gpu_noop():
+        return None
+except ImportError:
+    pass
+
 ROOT = Path(__file__).resolve().parent
 
 # Muat berkas .env bila ada (untuk lokal). Di Docker/Heroku variabel datang dari
@@ -586,4 +598,7 @@ with gr.Blocks(title="Lung Cancer Ensemble AI", theme=gr.themes.Soft()) as demo:
     )
 
 if __name__ == "__main__":
-    demo.launch(server_name="0.0.0.0", server_port=int(os.getenv("PORT", "7860")), show_error=False)
+    # Hugging Face Spaces (SDK Gradio) memakai GRADIO_SERVER_PORT=7860.
+    # Di Render/Heroku/Docker, PORT yang di-inject platform.
+    port = int(os.getenv("GRADIO_SERVER_PORT") or os.getenv("PORT") or "7860")
+    demo.launch(server_name="0.0.0.0", server_port=port, show_error=False)
