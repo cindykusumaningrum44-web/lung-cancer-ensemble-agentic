@@ -17,7 +17,7 @@ Proyek lokal: `C:\Users\CINDY\Downloads\lung_cancer_agentic_gradio_heroku (1)`
 | Commit terakhir `main` | 68a7d3d (chore: samakan app.py dengan hf-space) |
 | Commit terakhir `hf-space` | d1a42ef (+ fix @spaces.GPU) |
 | HF Space | https://cindyy287-lung-cancer-ensemble.hf.space (SDK gradio, RUNNING) |
-| Secrets HF | `GROQ_API_KEY` ✔ · `GROQ_MODEL`=llama-3.3-70b-versatile ✔ · `DATABASE_URL` ❌ (pakai SQLite ephemeral) |
+| Secrets HF | `GROQ_API_KEY` ✔ · `GROQ_MODEL`=openai/gpt-oss-120b ✔ · `DATABASE_URL` ❌ (pakai SQLite ephemeral) |
 | Uji lokal | `python tests/test_system.py` → **31/31 PASS** |
 | Python lokal | `.venv` Python 3.10.0, semua dependency requirements.txt terpasang |
 

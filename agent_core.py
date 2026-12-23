@@ -18,7 +18,7 @@ import requests
 import kb
 
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_MODEL = "openai/gpt-oss-120b"
 MAX_STEPS = 3
 TIMEOUT_SECONDS = 40
 
