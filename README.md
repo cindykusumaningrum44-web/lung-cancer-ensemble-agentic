@@ -1,6 +1,5 @@
 # Lung Cancer Ensemble — Agentic AI + Gradio
 
-url : https://cindyy287-lung-cancer-ensemble.hf.space
 Aplikasi demonstrasi akademik untuk dataset `lung_cancer.csv`. Empat model base classifier yang sudah dilatih dipakai untuk menghasilkan rata-rata probabilitas kelas. Aplikasi menampilkan akurasi OOB masing-masing base classifier, menyimpan rekam prediksi, membuat PDF, dan menyediakan AI agent penjelas berbasis Groq dengan tool calling terbatas.
 
 > **Peringatan:** bukan alat diagnosis, skrining, triase, atau rekomendasi terapi. Jangan gunakan untuk keputusan medis. Dataset kecil dan tidak seimbang; metrik bukan bukti performa klinis.
