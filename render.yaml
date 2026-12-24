@@ -18,7 +18,7 @@ services:
       - key: DATABASE_URL     # connection string Neon (postgresql://...)
         sync: false
       - key: GROQ_MODEL
-        value: openai/gpt-oss-120b
+        value: openai/gpt-oss-20b
       - key: REPORT_DIR
         value: /app/reports
       - key: GRADIO_ANALYTICS_ENABLED
