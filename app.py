@@ -73,7 +73,9 @@ FEATURE_LABELS = {
 BINARY_FEATURES = [c for c in FEATURES if c not in ("GENDER", "AGE")]
 
 # DATABASE_URL is recommended for Heroku. SQLite is convenient for local development.
-database_url = os.getenv("DATABASE_URL", "").strip()
+# DATABASE_URL adalah nama baku. URL_DATABASE diterima sebagai alias karena
+# pernah terlanjur dibuat dengan nama itu di Hugging Face Spaces.
+database_url = (os.getenv("DATABASE_URL") or os.getenv("URL_DATABASE") or "").strip()
 if database_url.startswith("postgres://"):
     database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
 if database_url.startswith("postgresql://") and "+psycopg" not in database_url:
