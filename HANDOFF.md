@@ -141,3 +141,13 @@ confusion matrix: [[5, 3], [3, 51]]
 - Deploy aktif: Hugging Face Spaces (SDK Gradio) → https://cindyy287-lung-cancer-ensemble.hf.space
 - Verifikasi terakhir: `/predict_patient` → YES (id 1); `/agent_explain` → 1.113 karakter
   jawaban yang mengutip OOB 91,78% + kontribusi ablation dari database.
+
+## 10. Database Neon (SELESAI)
+
+- Secret HF bernama **`URL_DATABASE`** (nama kebalik saat dibuat manual). `app.py` kini menerima
+  keduanya: `DATABASE_URL` (baku) atau `URL_DATABASE` (alias).
+- Verifikasi 2026-12-24:
+  - `/dashboard_overview` → `- Database: **PostgreSQL**`
+  - `/predict_patient("NEON-TEST-1", 64, "M", ...)` → YES, id 1
+  - **Settings → Factory reboot** → `/history` tetap berisi 1 baris (persisten, bukan ephemeral)
+- Tabel `patients` dibuat otomatis saat aplikasi start (`CREATE TABLE IF NOT EXISTS`).
