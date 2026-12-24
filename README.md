@@ -1,24 +1,23 @@
 # Lung Cancer Ensemble — Agentic AI + Gradio
 
-Aplikasi demonstrasi akademik untuk dataset `lung_cancer.csv`. Empat model base classifier yang sudah dilatih dipakai untuk menghasilkan rata-rata probabilitas kelas. Aplikasi menampilkan akurasi OOB masing-masing base classifier, menyimpan rekam prediksi, membuat PDF, dan menyediakan AI agent penjelas berbasis Groq dengan tool calling terbatas.
-
 url : https://cindyy287-lung-cancer-ensemble.hf.space
+Aplikasi demonstrasi akademik untuk dataset `lung_cancer.csv`. Empat model base classifier yang sudah dilatih dipakai untuk menghasilkan rata-rata probabilitas kelas. Aplikasi menampilkan akurasi OOB masing-masing base classifier, menyimpan rekam prediksi, membuat PDF, dan menyediakan AI agent penjelas berbasis Groq dengan tool calling terbatas.
 
 > **Peringatan:** bukan alat diagnosis, skrining, triase, atau rekomendasi terapi. Jangan gunakan untuk keputusan medis. Dataset kecil dan tidak seimbang; metrik bukan bukti performa klinis.
 
 ## Isi
 - `app.py`: UI Gradio, inference ensemble, database, PDF, dan agent Groq.
 - `api.py`: REST API FastAPI; memasang UI Gradio pada `/` sehingga satu container melayani UI + API.
-- `agent_core.py`: AI agent (loop tool-calling Groq, maks 3 putaran, 5 tool read-only).
+- `agent_core.py`: AI agent (loop tool-calling Groq, maks 5 putaran, 5 tool read-only).
 - `explain.py`: Explainable AI — permutation importance (global) + ablation per pasien (lokal).
 - `kb.py` + `data/knowledge_base.json`: Knowledge Base lokal 17 entri, retrieval TF-IDF + cosine similarity.
-- `tests/test_system.py`: pengujian keseluruhan sistem (23 pemeriksaan).
+- `tests/test_system.py`: pengujian keseluruhan sistem (31 pemeriksaan).
 - `models/train_ensemble.py`: training ensemble + perhitungan akurasi OOB tiap base classifier.
 - `artifacts/ensemble_model.joblib`: model terlatih.
 - `artifacts/metrics.json`: metrik evaluasi OOB dan holdout.
 - `data/lung_cancer.csv`: dataset sumber.
-- `Dockerfile`, `.dockerignore`, `heroku.yml`: deploy container ke Heroku.
-- `Procfile`: perintah web untuk deploy biasa (non-container).
+- `HANDOFF.md`: catatan serah-terima (status deploy, keputusan, jebakan, next step).
+- `Dockerfile`, `.dockerignore`, `render.yaml`: jalur alternatif (Docker / Render).
 
 ## Arsitektur
 ```
@@ -152,53 +151,50 @@ GROQ_API_KEY=<isi_api_key_groq_anda>
 GROQ_MODEL=openai/gpt-oss-20b
 ```
 `app.py` memuat `.env` otomatis lewat `python-dotenv`. Jika API key tidak ada, prediksi utama tetap
-berfungsi (agent hanya membalas "belum aktif"). Di Heroku/Docker, isi lewat `heroku config:set`
-atau `-e` saat `docker run`; berkas `.env` tidak ikut dibangun ke image.
+berfungsi (agent hanya membalas "belum aktif"). Di Hugging Face Spaces nilainya diisi lewat
+**Settings → Variables and secrets**, bukan berkas `.env`.
 
-## Build & jalankan dengan Docker
-```bash
-docker build -t lung-cancer-ensemble .
-docker run --rm -p 7860:7860 -e PORT=7860 lung-cancer-ensemble
-# dengan Postgres eksternal + Groq:
-docker run --rm -p 7860:7860 -e PORT=7860 \
-  -e DATABASE_URL="postgresql://user:pass@host:5432/db" \
-  -e GROQ_API_KEY="$GROQ_API_KEY" \
-  lung-cancer-ensemble
+Model yang dipakai: `openai/gpt-oss-20b`. Catatan: `llama-3.3-70b-versatile` sudah dipensiunkan
+Groq (HTTP 404 "model does not exist"), dan `gpt-oss-120b` terlalu boros token untuk free tier
+(8.000 token/menit). Jika kuota mentok, agent membalas pesan HTTP 429 yang ramah, bukan error.
+
+## Deploy — Hugging Face Spaces (jalur yang dipakai)
+
+URL publik: **https://cindyy287-lung-cancer-ensemble.hf.space**
+Space: `cindyy287/lung-cancer-ensemble` · SDK **Gradio** · hardware ZeroGPU (free) · Public.
+
+| Kebutuhan | Nilai |
+|---|---|
+| Front-matter `README.md` (branch `hf-space`) | `sdk: gradio`, `sdk_version: 5.49.1`, `app_file: app.py` |
+| Secrets (Settings → Variables and secrets) | `GROQ_API_KEY` (wajib) · `DATABASE_URL` (opsional, Neon) |
+| Variable | `GROQ_MODEL=openai/gpt-oss-20b` |
+| Port | Gradio memakai `GRADIO_SERVER_PORT=7860` (bukan `PORT`) |
+
+Upload ulang setelah mengubah kode (dari branch `hf-space`):
+```python
+from huggingface_hub import HfApi
+HfApi().upload_folder(folder_path=".", repo_id="cindyy287/lung-cancer-ensemble",
+                      repo_type="space", commit_message="update")
 ```
-Image memakai `python:3.10-slim`, user non-root (`appuser`), dan `HEALTHCHECK` ke `/api/health`.
-Perintah runtime: `uvicorn api:app --host 0.0.0.0 --port $PORT` (lihat `heroku.yml`).
+Alternatif: `hf auth login` lalu `git push hf hf-space:main`.
 
-## Deploy ke Heroku (container stack)
-Heroku meng-inject `$PORT`; aplikasi otomatis memakainya. Ada dua jalur:
+Catatan khusus HF (semua pernah jadi masalah nyata):
+- SDK Gradio hanya menjalankan `app.py` (tanpa Docker), sehingga **REST `/api/*` dan `/docs`
+  tidak aktif di HF** — keduanya hanya hidup saat lokal `uvicorn api:app`.
+- Filesystem Space bersifat ephemeral → isi `DATABASE_URL` (Neon) agar riwayat pasien awet.
+- Space berada di hardware ZeroGPU yang menuntut adanya fungsi `@spaces.GPU`; karena itu
+  `app.py` menyertakan dekorator no-op di dalam `try/except ImportError`.
+- Groq free tier: 8.000 token/menit. Jika muncul HTTP 429, tunggu ~1 menit lalu ulangi.
 
-**A. Build di Heroku dari Git (memakai `heroku.yml`)**
-```bash
-heroku login
-heroku create nama-aplikasi-unik
-heroku stack:set container -a nama-aplikasi-unik
-heroku addons:create heroku-postgresql:essential-0 -a nama-aplikasi-unik
-heroku config:set GROQ_API_KEY=... GROQ_MODEL=openai/gpt-oss-20b -a nama-aplikasi-unik
-heroku git:remote -a nama-aplikasi-unik
-git push heroku main
-heroku open
-heroku logs --tail
-```
+## Alternatif (tidak dipakai saat ini)
 
-**B. Build lokal lalu push image (Docker CLI + Heroku CLI)**
-```bash
-heroku container:login
-heroku container:push web -a nama-aplikasi-unik
-heroku container:release web -a nama-aplikasi-unik
-```
-
-Setelah addon Postgres terpasang, Heroku mengisi `DATABASE_URL`. Aplikasi otomatis memilih PostgreSQL jika `DATABASE_URL` tersedia; jika tidak, ia memakai SQLite lokal.
-4. Buka:
-```bash
-heroku open
-heroku logs --tail
-```
-
-**Catatan biaya dan persistensi:** cek harga/kuota Heroku dan addon yang berlaku pada akun sebelum membuat resource. Filesystem dyno Heroku tidak persisten, sehingga SQLite tanpa volume eksternal tidak cocok untuk rekam pasien produksi. Gunakan Postgres. Tambahkan autentikasi dan kontrol akses sebelum demo publik.
+- **Lokal**: `uvicorn api:app --port 7860` → UI Gradio + REST + `/docs` sekaligus.
+- **Docker**: `docker build -t lung-cancer-ensemble .` lalu
+  `docker run -p 7860:7860 -e PORT=7860 lung-cancer-ensemble` (image `python:3.10-slim`,
+  non-root, `HEALTHCHECK /api/health`).
+- **Render**: blueprint `render.yaml` (plan free, region singapore, Docker) — akun baru
+  diminta kartu verifikasi.
+- **Heroku**: stack container (berbayar; tier gratis sudah dihapus sejak 2022).
 
 ## Evaluasi yang tersedia pada artefak
 | Base classifier | Akurasi OOB |
