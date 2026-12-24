@@ -18,7 +18,7 @@ import requests
 import kb
 
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_MODEL = "openai/gpt-oss-120b"
+DEFAULT_MODEL = "openai/gpt-oss-20b"
 MAX_STEPS = 5
 TIMEOUT_SECONDS = 40
 
@@ -256,23 +256,48 @@ def run(
         tools += PATIENT_TOOL_SPECS
     headers = {"Authorization": f"Bearer {api_key()}", "Content-Type": "application/json"}
     tools_used: list[str] = []
+    tool_results: list[tuple[str, Any]] = []
 
     try:
         for step in range(1, MAX_STEPS + 1):
-            # Putaran terakhir: matikan tool supaya model WAJIB menjawab dengan teks,
-            # bukan memanggil tool lagi lalu kehabisan langkah.
             last_step = step == MAX_STEPS
-            response = requests.post(
-                ENDPOINT,
-                headers=headers,
-                json={
+            if last_step:
+                # Putaran terakhir: prompt BERSIH tanpa riwayat tool_calls dan tanpa
+                # daftar tools. Groq menolak tool_choice="none" bila riwayat masih
+                # memuat tool_calls lama ("Tool choice is none, but model called a tool").
+                digest = "\n\n".join(
+                    f"### {name}\n{json.dumps(result, ensure_ascii=False, default=str)[:1500]}"
+                    for name, result in tool_results
+                )
+                initial = messages[1]["content"] if len(messages) > 1 else ""
+                payload = {
+                    "model": model_name(),
+                    "messages": [
+                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "user", "content": (
+                            "Susun jawaban akhir HANYA dari DATA TOOL di bawah. "
+                            "Jangan memanggil tool lagi.\n\n"
+                            f"Permintaan awal:\n{initial}\n\n"
+                            f"DATA TOOL:\n{digest or '(tidak ada tool yang dipanggil)'}"
+                        )},
+                    ],
+                    "temperature": 0.2,
+                    "max_tokens": 700,
+                }
+            else:
+                payload = {
                     "model": model_name(),
                     "messages": messages,
                     "tools": tools,
-                    "tool_choice": "none" if last_step else "auto",
+                    "tool_choice": "auto",
                     "temperature": 0.2,
                     "max_tokens": 700,
-                },
+                }
+
+            response = requests.post(
+                ENDPOINT,
+                headers=headers,
+                json=payload,
                 timeout=TIMEOUT_SECONDS,
             )
             response.raise_for_status()
@@ -293,11 +318,12 @@ def run(
             for call in message["tool_calls"]:
                 name = call["function"]["name"]
                 tools_used.append(name)
-                payload = _execute_tool(name, call["function"].get("arguments", ""), context)
+                result = _execute_tool(name, call["function"].get("arguments", ""), context)
+                tool_results.append((name, result))
                 messages.append({
                     "role": "tool",
                     "tool_call_id": call["id"],
-                    "content": json.dumps(payload, ensure_ascii=False, default=str),
+                    "content": json.dumps(result, ensure_ascii=False, default=str),
                 })
 
         return {
@@ -311,6 +337,19 @@ def run(
         }
 
     except requests.HTTPError as exc:
+        if exc.response is not None and exc.response.status_code == 429:
+            return {
+                "enabled": True,
+                "text": ("**Kuota Groq free tier sedang penuh (HTTP 429).** "
+                         "Batasnya 8.000 token per menit; agent memakai beberapa "
+                         "panggilan per penjelasan. Tunggu ~1 menit lalu klik "
+                         "\"Jalankan AI Agent\" sekali lagi. Prediksi model tetap "
+                         "berjalan normal tanpa agent."),
+                "tools_used": tools_used,
+                "steps": 0,
+                "model": model_name(),
+                "error": "rate_limit",
+            }
         detail = ""
         if exc.response is not None:
             detail = f" (HTTP {exc.response.status_code}"
