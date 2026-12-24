@@ -126,3 +126,18 @@ OOB: RF 93.33 · ET 85.26 · GB 96.47 · LR 92.05 · rata-rata 91.78
 holdout (62 baris): akurasi 90.32% · ROC-AUC 0.9514
 confusion matrix: [[5, 3], [3, 51]]
 ```
+
+## 9. Pembaruan penting (setelah deploy HF)
+
+- **Model Groq diganti**: `llama-3.3-70b-versatile` dipensiunkan (HTTP 404) →
+  `openai/gpt-oss-20b` (120b terlalu boros untuk free tier 8.000 token/menit).
+  Di-set di HF space variable `GROQ_MODEL` dan di `.env`.
+- **Agent loop**: `MAX_STEPS=5`; putaran terakhir memakai **prompt bersih** tanpa
+  riwayat `tool_calls` (Groq menolak `tool_choice="none"` bila riwayat masih memuat
+  tool_calls → "Tool choice is none, but model called a tool").
+- **HTTP 429** dibalas pesan ramah ("kuota penuh, tunggu ~1 menit").
+- **File Heroku dihapus**: `heroku.yml`, `Procfile`, `runtime.txt`, `.python-version`.
+  `Dockerfile` + `render.yaml` dipertahankan sebagai jalur alternatif.
+- Deploy aktif: Hugging Face Spaces (SDK Gradio) → https://cindyy287-lung-cancer-ensemble.hf.space
+- Verifikasi terakhir: `/predict_patient` → YES (id 1); `/agent_explain` → 1.113 karakter
+  jawaban yang mengutip OOB 91,78% + kontribusi ablation dari database.
